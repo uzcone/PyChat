@@ -1,196 +1,250 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="uz">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>PyChat - Real-time Messaging</title>
-    <link rel="stylesheet" href="style.css?v=20261127b">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyChat — Real-time Messaging</title>
+  <style>
+    :root {
+      --bg: #f4f6f4;
+      --surface: #ffffff;
+      --surface-soft: #eef2ef;
+      --ink: #142018;
+      --muted: #5b6960;
+      --accent: #193824;
+      --accent-hover: #12291a;
+      --accent-soft: #e3eee7;
+      --danger: #b42318;
+      --border: #dce3de;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      background: var(--accent);
+      color: #fff;
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-badge {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: rgba(255,255,255,0.16);
+      display: grid; place-items: center; font-weight: 700;
+    }
+    .brand-title { font-weight: 700; font-size: 16px; line-height: 1.2; }
+    .brand-sub { font-size: 12px; opacity: 0.8; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      background: rgba(255,255,255,0.14);
+      padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
+    .status-pill.connected .status-dot { background: #34d399; }
+    .status-pill.disconnected .status-dot { background: #f87171; }
+
+    .auth-wrap {
+      flex: 1; display: grid; place-items: center; padding: 20px;
+    }
+    .auth-card {
+      width: 100%; max-width: 400px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 22px; padding: 26px;
+      box-shadow: 0 12px 32px rgba(20, 32, 24, 0.06);
+    }
+    .auth-logo {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: var(--accent-soft); color: var(--accent);
+      display: grid; place-items: center; font-weight: 800; font-size: 18px;
+      margin-bottom: 14px;
+    }
+    .auth-title { font-size: 24px; font-weight: 800; margin-bottom: 6px; }
+    .auth-sub { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    .input-box { position: relative; display: flex; align-items: center; }
+    .field input {
+      width: 100%; padding: 12px 14px; border-radius: 12px;
+      border: 1px solid var(--border); font-size: 15px; outline: none;
+      background: #fafbfa;
+    }
+    .field input:focus { border-color: var(--accent); background: #fff; }
+    .toggle-pw {
+      position: absolute; right: 12px; background: none; border: none;
+      color: var(--muted); font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    .error-msg {
+      color: var(--danger); font-size: 13px; font-weight: 600;
+      min-height: 18px; margin-bottom: 12px; text-align: center;
+    }
+    .btn-primary {
+      width: 100%; padding: 13px; border: none; border-radius: 12px;
+      background: var(--accent); color: #fff; font-size: 15px; font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .switch-row {
+      margin-top: 16px; text-align: center; font-size: 13px; color: var(--muted);
+    }
+    .link-btn {
+      background: none; border: none; color: var(--accent);
+      font-weight: 700; cursor: pointer; text-decoration: underline;
+    }
+
+    .chat-wrap {
+      flex: 1; display: none; max-width: 1080px; width: 100%;
+      margin: 0 auto; padding: 14px; gap: 14px;
+    }
+    .chat-wrap.active { display: grid; grid-template-columns: 260px 1fr; }
+    @media (max-width: 760px) {
+      .chat-wrap.active { grid-template-columns: 1fr; }
+    }
+    .sidebar {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; display: flex;
+      flex-direction: column; gap: 12px;
+    }
+    .me-box {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .btn-small {
+      padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-soft); cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .room-btn, .user-btn {
+      width: 100%; text-align: left; padding: 9px 11px; border-radius: 10px;
+      border: none; background: transparent; cursor: pointer; font-size: 14px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .room-btn.active, .user-btn.active {
+      background: var(--accent-soft); color: var(--accent); font-weight: 700;
+    }
+    .main-chat {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); display: flex; flex-direction: column;
+      min-height: 75dvh; overflow: hidden;
+    }
+    .chat-header {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .messages {
+      flex: 1; padding: 16px; overflow-y: auto; display: flex;
+      flex-direction: column; gap: 10px;
+    }
+    .msg {
+      max-width: 78%; padding: 10px 13px; border-radius: 14px;
+      background: var(--surface-soft); align-self: flex-start;
+    }
+    .msg.mine { background: var(--accent); color: #fff; align-self: flex-end; }
+    .msg-meta { font-size: 11px; opacity: 0.72; margin-bottom: 4px; }
+    .msg-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+    .composer {
+      padding: 12px; border-top: 1px solid var(--border);
+      display: flex; gap: 8px;
+    }
+    .composer input {
+      flex: 1; padding: 11px 14px; border-radius: 12px;
+      border: 1px solid var(--border); font-size: 14px;
+    }
+    .btn-send {
+      padding: 11px 18px; border-radius: 12px; border: none;
+      background: var(--accent); color: #fff; font-weight: 700; cursor: pointer;
+    }
+  </style>
 </head>
 <body>
-    <div class="app">
-        <header class="header">
-            <div class="brand">
-                <div class="brand-icon">P</div>
-                <div class="brand-text">
-                    <h1>PyChat</h1>
-                    <p>Real-time Messaging</p>
-                </div>
-            </div>
-            <div class="connection">
-                <span id="statusDot" class="status-dot"></span>
-                <span id="connectionStatus">Connecting...</span>
-            </div>
-        </header>
-
-        <section id="loginScreen" class="login-screen">
-            <div class="login-card">
-                <div class="auth-brand-icon">P</div>
-                <div class="auth-heading">
-                    <h2>Welcome back</h2>
-                    <p>Sign in to continue to PyChat</p>
-                </div>
-
-                <form id="loginForm" class="auth-form">
-                    <div class="form-group">
-                        <label for="loginUsername">Username</label>
-                        <input id="loginUsername" type="text" autocomplete="username" placeholder="Enter your username">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="loginPassword">Password</label>
-                        <div class="password-wrapper">
-                            <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password">
-                            <button id="toggleLoginPassword" type="button" class="password-toggle">Show</button>
-                        </div>
-                    </div>
-
-                    <p id="loginError" class="error"></p>
-
-                    <button id="loginButton" type="submit" class="primary-button">Sign In</button>
-
-                    <p class="auth-switch">
-                        Don't have an account?
-                        <button id="showRegister" type="button">Create account</button>
-                    </p>
-                </form>
-
-                <form id="registerForm" class="auth-form hidden">
-                    <div class="form-group">
-                        <label for="registerUsername">Username</label>
-                        <input id="registerUsername" type="text" autocomplete="username" placeholder="3-20 chars (letters, numbers, _)">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="registerPassword">Password</label>
-                        <div class="password-wrapper">
-                            <input id="registerPassword" type="password" autocomplete="new-password" placeholder="At least 8 characters">
-                            <button id="toggleRegisterPassword" type="button" class="password-toggle">Show</button>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="confirmPassword">Confirm Password</label>
-                        <input id="confirmPassword" type="password" autocomplete="new-password" placeholder="Repeat password">
-                    </div>
-
-                    <p id="registerError" class="error"></p>
-
-                    <button id="registerButton" type="submit" class="primary-button">Create Account</button>
-
-                    <p class="auth-switch">
-                        Already have an account?
-                        <button id="showLogin" type="button">Sign in</button>
-                    </p>
-                </form>
-
-                <div class="login-footer">PyChat WebSocket Client</div>
-            </div>
-        </section>
-
-        <section id="chatScreen" class="chat-screen hidden">
-            <aside class="sidebar">
-                <div class="sidebar-header">
-                    <div>
-                        <h2>Chats</h2>
-                        <p><span id="userCount">0</span> online</p>
-                    </div>
-                    <button id="profileMenuButton" type="button" class="icon-button" aria-label="Profile menu">⋮</button>
-                </div>
-
-                <div class="search-box">
-                    <span>🔍</span>
-                    <input id="userSearch" type="search" placeholder="Search users...">
-                </div>
-
-                <div class="sidebar-tabs">
-                    <button type="button" class="sidebar-tab active">Chats</button>
-                    <button type="button" class="sidebar-tab">People</button>
-                </div>
-
-                <div class="online-section">
-                    <div class="section-heading">
-                        <span>CONVERSATIONS</span>
-                    </div>
-                    <ul id="conversationList" class="conversation-list"></ul>
-
-                    <div class="section-heading" style="margin-top: 14px;">
-                        <span>ONLINE USERS</span>
-                    </div>
-                    <ul id="userList" class="user-list"></ul>
-                </div>
-
-                <div id="profileMenu" class="profile-menu hidden">
-                    <button id="logoutButton" type="button">Sign out</button>
-                </div>
-
-                <div class="profile">
-                    <div class="profile-avatar-wrapper">
-                        <div id="myAvatar" class="avatar">U</div>
-                        <img id="myAvatarImage" class="profile-avatar-image hidden" alt="Avatar">
-                        <span class="profile-online-dot"></span>
-                    </div>
-                    <div class="profile-info">
-                        <strong id="myUsername">User</strong>
-                        <small>Online</small>
-                    </div>
-                </div>
-            </aside>
-
-            <main class="chat-main">
-                <div class="chat-heading">
-                    <div class="chat-contact">
-                        <div id="chatAvatar" class="chat-contact-avatar">P</div>
-                        <div>
-                            <h2 id="chatTitle">General Chat</h2>
-                            <p id="chatSubtitle">Welcome to the PyChat community</p>
-                        </div>
-                    </div>
-
-                    <div class="chat-actions">
-                        <button id="leaveButton" type="button" class="leave-button hidden">General</button>
-                    </div>
-
-                    <div class="top-online-section">
-                        <div class="top-online-header">
-                            <span class="top-online-title">Online</span>
-                            <span id="topOnlineCount" class="top-online-count">0</span>
-                        </div>
-                        <div id="topOnlineUsers" class="top-online-users"></div>
-                    </div>
-                </div>
-
-                <div class="top-online-section">
-                    <div class="top-online-header">
-                        <span class="top-online-title">Online Now</span>
-                        <span id="onlineNowCount" class="top-online-count">0 online</span>
-                    </div>
-                    <div id="onlineNowUsers" class="top-online-users"></div>
-                </div>
-
-                <div id="messages" class="messages">
-                    <div class="empty-state">
-                        <div class="empty-icon">💬</div>
-                        <h3>No messages yet</h3>
-                        <p>Start the conversation by sending a message.</p>
-                    </div>
-                </div>
-
-                <div class="message-area">
-                    <button id="attachButton" type="button" class="icon-button attach-button" aria-label="Attach image" disabled>+</button>
-                    <input id="fileUpload" type="file" accept="image/*" class="hidden">
-                    <input id="messageInput" type="text" placeholder="Type a message..." disabled>
-                    <button id="sendButton" type="button" class="send-button" disabled>Send</button>
-                </div>
-            </main>
-        </section>
-
-        <footer class="footer">
-            <span>PyChat</span>
-            <span>•</span>
-            <span>WebSocket + PostgreSQL</span>
-        </footer>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">P</div>
+      <div>
+        <div class="brand-title">PyChat</div>
+        <div class="brand-sub">Real-time Messaging</div>
+      </div>
     </div>
+    <div id="statusPill" class="status-pill">
+      <span class="status-dot"></span>
+      <span id="statusText">Connecting...</span>
+    </div>
+  </header>
 
-    <script src="app.js?v=20261127b" defer></script>
+  <main id="authView" class="auth-wrap">
+    <form id="authForm" class="auth-card" novalidate>
+      <div class="auth-logo">P</div>
+      <h1 id="authTitle" class="auth-title">Welcome back</h1>
+      <p id="authSub" class="auth-sub">Sign in to continue to PyChat</p>
+
+      <div class="field">
+        <label for="usernameInput">Username</label>
+        <input id="usernameInput" type="text" autocomplete="username" placeholder="masalan: uzcone" />
+      </div>
+
+      <div class="field">
+        <label for="passwordInput">Password</label>
+        <div class="input-box">
+          <input id="passwordInput" type="password" autocomplete="current-password" placeholder="Kamida 8 belgi" />
+          <button type="button" id="togglePwBtn" class="toggle-pw">Show</button>
+        </div>
+      </div>
+
+      <div id="confirmField" class="field" style="display: none;">
+        <label for="confirmPasswordInput">Confirm Password</label>
+        <input id="confirmPasswordInput" type="password" autocomplete="new-password" placeholder="Parolni qayta kiriting" />
+      </div>
+
+      <div id="authError" class="error-msg"></div>
+
+      <button id="submitAuthBtn" type="submit" class="btn-primary">Sign In</button>
+
+      <div class="switch-row">
+        <span id="switchText">Don't have an account?</span>
+        <button type="button" id="switchModeBtn" class="link-btn">Create account</button>
+      </div>
+    </form>
+  </main>
+
+  <section id="chatView" class="chat-wrap">
+    <aside class="sidebar">
+      <div class="me-box">
+        <div>
+          <strong id="meName"></strong>
+          <div style="font-size:12px;color:#16a34a;">Online</div>
+        </div>
+        <button id="logoutBtn" type="button" class="btn-small">Logout</button>
+      </div>
+      <div>
+        <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">CHANNELS</div>
+        <button id="generalBtn" type="button" class="room-btn active">General Chat</button>
+      </div>
+      <div>
+        <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">ONLINE USERS</div>
+        <div id="onlineUsersList"></div>
+      </div>
+    </aside>
+
+    <div class="main-chat">
+      <div class="chat-header">
+        <strong id="chatTargetTitle">General Chat</strong>
+        <span id="chatTargetSub" style="font-size:12px;color:var(--muted);">Public channel</span>
+      </div>
+      <div id="messagesBox" class="messages"></div>
+      <form id="messageForm" class="composer">
+        <input id="messageInput" type="text" placeholder="Xabar yozing..." autocomplete="off" />
+        <button type="submit" class="btn-send">Send</button>
+      </form>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
 </body>
 </html>
