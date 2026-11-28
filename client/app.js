@@ -1,4 +1,4 @@
-const WS_URL = "wss://pychat-8gdk.onrender.com";
+const WS_URL = "wss://pychat-8gdk.onrender.com/ws";
 const SESSION_KEY = "pychat_session_token";
 
 const statusPill = document.getElementById("statusPill");
