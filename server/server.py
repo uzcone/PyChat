@@ -2,23 +2,20 @@ import asyncio
 import hashlib
 import hmac
 import json
-import logging
 import os
 import secrets
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from http import HTTPStatus
 from typing import Any
 
 import asyncpg
-import websockets
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import PlainTextResponse
 
 try:
     from database import create_pool, create_tables
 except ImportError:
     from server.database import create_pool, create_tables
-
-logging.getLogger("websockets.asyncio.server").setLevel(logging.CRITICAL)
-logging.getLogger("websockets.server").setLevel(logging.CRITICAL)
 
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8765"))
@@ -26,7 +23,7 @@ SESSION_TTL_DAYS = 30
 MAX_MESSAGE_CHARS = 2000
 MAX_IMAGE_CHARS = 1_500_000
 
-active_sockets: dict[Any, dict[str, Any]] = {}
+active_sockets: dict[WebSocket, dict[str, Any]] = {}
 db_pool: asyncpg.Pool | None = None
 
 
@@ -62,18 +59,9 @@ def verify_password(password: str, salt_hex: str, expected_hash: str) -> bool:
     return hmac.compare_digest(actual_hash, expected_hash)
 
 
-async def init_db() -> None:
-    global db_pool
-    db_pool = await create_pool()
-    await create_tables(db_pool)
-    async with db_pool.acquire() as conn:
-        user_count = await conn.fetchval("SELECT COUNT(*) FROM users")
-    print(f"DB READY | existing_users={user_count}")
-
-
-async def send_json(ws: Any, payload: dict[str, Any]) -> bool:
+async def send_json(ws: WebSocket, payload: dict[str, Any]) -> bool:
     try:
-        await ws.send(json.dumps(payload, ensure_ascii=False))
+        await ws.send_text(json.dumps(payload, ensure_ascii=False))
         return True
     except Exception:
         return False
@@ -136,7 +124,7 @@ async def delete_session(token: str) -> None:
         await conn.execute("DELETE FROM sessions WHERE token = $1", token)
 
 
-async def send_chat_history(ws: Any, current_user: str) -> None:
+async def send_chat_history(ws: WebSocket, current_user: str) -> None:
     assert db_pool is not None
     async with db_pool.acquire() as conn:
         rows = await conn.fetch(
@@ -164,7 +152,7 @@ async def send_chat_history(ws: Any, current_user: str) -> None:
     await send_json(ws, {"type": "HISTORY", "messages": items})
 
 
-async def complete_login(ws: Any, username: str, token: str | None = None) -> None:
+async def complete_login(ws: WebSocket, username: str, token: str | None = None) -> None:
     session_token = token or await create_session(username)
     active_sockets[ws]["user"] = username
     await send_json(
@@ -187,7 +175,7 @@ async def complete_login(ws: Any, username: str, token: str | None = None) -> No
     await broadcast_online_users()
 
 
-async def handle_register(ws: Any, data: dict[str, Any]) -> None:
+async def handle_register(ws: WebSocket, data: dict[str, Any]) -> None:
     assert db_pool is not None
     username = normalize_username(data.get("username", ""))
     password = data.get("password", "")
@@ -225,7 +213,7 @@ async def handle_register(ws: Any, data: dict[str, Any]) -> None:
     await complete_login(ws, username)
 
 
-async def handle_login(ws: Any, data: dict[str, Any]) -> None:
+async def handle_login(ws: WebSocket, data: dict[str, Any]) -> None:
     assert db_pool is not None
     username = normalize_username(data.get("username", ""))
     password = data.get("password", "")
@@ -253,7 +241,7 @@ async def handle_login(ws: Any, data: dict[str, Any]) -> None:
     await complete_login(ws, row["username"])
 
 
-async def handle_resume_session(ws: Any, data: dict[str, Any]) -> None:
+async def handle_resume_session(ws: WebSocket, data: dict[str, Any]) -> None:
     token = (data.get("token") or "").strip()
     username = await validate_session(token)
     if not username:
@@ -262,14 +250,14 @@ async def handle_resume_session(ws: Any, data: dict[str, Any]) -> None:
     await complete_login(ws, username, token=token)
 
 
-async def handle_logout(ws: Any, data: dict[str, Any]) -> None:
+async def handle_logout(ws: WebSocket, data: dict[str, Any]) -> None:
     token = (data.get("token") or "").strip()
     await delete_session(token)
     active_sockets[ws]["user"] = None
     await broadcast_online_users()
 
 
-async def handle_message(ws: Any, data: dict[str, Any]) -> None:
+async def handle_message(ws: WebSocket, data: dict[str, Any]) -> None:
     assert db_pool is not None
     sender = active_sockets.get(ws, {}).get("user")
     if not sender:
@@ -332,7 +320,7 @@ async def handle_message(ws: Any, data: dict[str, Any]) -> None:
         await asyncio.gather(*(send_json(sock, packet) for sock in targets), return_exceptions=True)
 
 
-async def handle_delete_message(ws: Any, data: dict[str, Any]) -> None:
+async def handle_delete_message(ws: WebSocket, data: dict[str, Any]) -> None:
     assert db_pool is not None
     sender = active_sockets.get(ws, {}).get("user")
     if not sender:
@@ -377,10 +365,37 @@ async def handle_delete_message(ws: Any, data: dict[str, Any]) -> None:
         await asyncio.gather(*(send_json(sock, packet) for sock in targets), return_exceptions=True)
 
 
-async def ws_handler(ws: Any) -> None:
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global db_pool
+    db_pool = await create_pool()
+    await create_tables(db_pool)
+    async with db_pool.acquire() as conn:
+        user_count = await conn.fetchval("SELECT COUNT(*) FROM users")
+    print(f"DB READY | existing_users={user_count}")
+    print(f"PYCHAT SERVER LISTENING on http://{HOST}:{PORT}")
+    try:
+        yield
+    finally:
+        if db_pool is not None:
+            await db_pool.close()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/")
+@app.head("/")
+async def root_health():
+    return PlainTextResponse("OK\n", status_code=200)
+
+
+async def _run_ws(ws: WebSocket) -> None:
+    await ws.accept()
     active_sockets[ws] = {"user": None}
     try:
-        async for raw in ws:
+        while True:
+            raw = await ws.receive_text()
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
@@ -402,6 +417,8 @@ async def ws_handler(ws: Any) -> None:
                 await handle_delete_message(ws, data)
             elif msg_type == "PING":
                 await send_json(ws, {"type": "PONG"})
+    except WebSocketDisconnect:
+        pass
     except Exception:
         pass
     finally:
@@ -411,29 +428,17 @@ async def ws_handler(ws: Any) -> None:
             await broadcast_online_users()
 
 
-async def process_request(connection: Any, request: Any) -> Any:
-    try:
-        headers = getattr(request, "headers", None)
-        upgrade = (headers.get("Upgrade") or "").lower() if headers else ""
-        if upgrade != "websocket":
-            return connection.respond(HTTPStatus.OK, "OK\n")
-    except Exception:
-        pass
-    return None
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket):
+    await _run_ws(ws)
 
 
-async def main() -> None:
-    await init_db()
-    print(f"PYCHAT SERVER LISTENING on ws://{HOST}:{PORT}")
-    async with websockets.serve(
-        ws_handler,
-        HOST,
-        PORT,
-        max_size=2 * 1024 * 1024,
-        process_request=process_request,
-    ):
-        await asyncio.Future()
+@app.websocket("/")
+async def ws_root_endpoint(ws: WebSocket):
+    await _run_ws(ws)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    import uvicorn
+
+    uvicorn.run("server:app", host=HOST, port=PORT, log_level="info")
