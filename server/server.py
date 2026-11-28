@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,9 @@ try:
     from database import create_pool, create_tables
 except ImportError:
     from server.database import create_pool, create_tables
+
+logging.getLogger("websockets.asyncio.server").setLevel(logging.CRITICAL)
+logging.getLogger("websockets.server").setLevel(logging.CRITICAL)
 
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8765"))
@@ -67,11 +71,12 @@ async def init_db() -> None:
     print(f"DB READY | existing_users={user_count}")
 
 
-async def send_json(ws: Any, payload: dict[str, Any]) -> None:
+async def send_json(ws: Any, payload: dict[str, Any]) -> bool:
     try:
         await ws.send(json.dumps(payload, ensure_ascii=False))
+        return True
     except Exception:
-        pass
+        return False
 
 
 def get_online_users() -> list[str]:
