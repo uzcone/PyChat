@@ -1,325 +1,897 @@
+
+"use strict";
+
+// ============================================
+// PYCHAT — FRONTEND MATCHED TO CURRENT HTML
+// FastAPI WebSocket + 30-day session
+// ============================================
+
 const WS_URL = "wss://pychat-8gdk.onrender.com/ws";
 const SESSION_KEY = "pychat_session_token";
 
-const statusPill = document.getElementById("statusPill");
-const statusText = document.getElementById("statusText");
+const $ = (id) => document.getElementById(id);
 
-const authView = document.getElementById("authView");
-const authForm = document.getElementById("authForm");
-const authTitle = document.getElementById("authTitle");
-const authSub = document.getElementById("authSub");
-const usernameInput = document.getElementById("usernameInput");
-const passwordInput = document.getElementById("passwordInput");
-const confirmField = document.getElementById("confirmField");
-const confirmPasswordInput = document.getElementById("confirmPasswordInput");
-const togglePwBtn = document.getElementById("togglePwBtn");
-const authError = document.getElementById("authError");
-const submitAuthBtn = document.getElementById("submitAuthBtn");
-const switchText = document.getElementById("switchText");
-const switchModeBtn = document.getElementById("switchModeBtn");
+// HTML elements
+const statusPill = $("statusPill");
+const statusText = $("statusText");
 
-const chatView = document.getElementById("chatView");
-const meName = document.getElementById("meName");
-const logoutBtn = document.getElementById("logoutBtn");
-const generalBtn = document.getElementById("generalBtn");
-const onlineUsersList = document.getElementById("onlineUsersList");
-const chatTargetTitle = document.getElementById("chatTargetTitle");
-const chatTargetSub = document.getElementById("chatTargetSub");
-const messagesBox = document.getElementById("messagesBox");
-const messageForm = document.getElementById("messageForm");
-const messageInput = document.getElementById("messageInput");
+const authView = $("authView");
+const authForm = $("authForm");
+const authTitle = $("authTitle");
+const authSub = $("authSub");
+const usernameInput = $("usernameInput");
+const passwordInput = $("passwordInput");
+const confirmPasswordInput = $("confirmPasswordInput");
+const confirmField = $("confirmField");
+const authError = $("authError");
+const submitAuthBtn = $("submitAuthBtn");
+const switchText = $("switchText");
+const switchModeBtn = $("switchModeBtn");
+const togglePwBtn = $("togglePwBtn");
 
+const chatView = $("chatView");
+const meName = $("meName");
+const logoutBtn = $("logoutBtn");
+const generalBtn = $("generalBtn");
+const onlineUsersList = $("onlineUsersList");
+const chatTargetTitle = $("chatTargetTitle");
+const chatTargetSub = $("chatTargetSub");
+const messagesBox = $("messagesBox");
+const messageForm = $("messageForm");
+const messageInput = $("messageInput");
+
+// State
 let socket = null;
 let reconnectTimer = null;
-let isRegisterMode = false;
+let pingTimer = null;
+let reconnectDelay = 2000;
+
 let currentUser = null;
-let activeRecipient = null;
-let allMessages = [];
+let joined = false;
+let authMode = "login";
+let pendingAuth = null;
+let resumeAttempted = false;
+
 let onlineUsers = [];
+let activeChat = "general";
 
-function setConnectionState(state, label) {
-  statusPill.classList.remove("connected", "disconnected");
-  if (state === "connected") statusPill.classList.add("connected");
-  if (state === "disconnected") statusPill.classList.add("disconnected");
-  statusText.textContent = label;
+let conversations = {
+    general: []
+};
+
+// ============================================
+// HELPERS
+// ============================================
+
+function normalizeUser(value) {
+    return String(value || "").trim().toLowerCase();
 }
 
-function setAuthError(msg) {
-  authError.textContent = msg || "";
+function formatTime(value) {
+    if (!value) return "";
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+
+    return date.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit"
+    });
 }
 
-function setMode(register) {
-  isRegisterMode = register;
-  setAuthError("");
-  if (register) {
-    authTitle.textContent = "Create account";
-    authSub.textContent = "Register a new PyChat account";
-    confirmField.style.display = "block";
-    passwordInput.autocomplete = "new-password";
-    submitAuthBtn.textContent = "Create Account";
-    switchText.textContent = "Already have an account?";
-    switchModeBtn.textContent = "Sign in";
-  } else {
-    authTitle.textContent = "Welcome back";
-    authSub.textContent = "Sign in to continue to PyChat";
-    confirmField.style.display = "none";
-    passwordInput.autocomplete = "current-password";
-    submitAuthBtn.textContent = "Sign In";
-    switchText.textContent = "Don't have an account?";
-    switchModeBtn.textContent = "Create account";
-  }
+function setStatus(state, label) {
+    if (statusText) {
+        statusText.textContent = label;
+    }
+
+    if (statusPill) {
+        statusPill.classList.remove(
+            "connected",
+            "disconnected"
+        );
+
+        if (state === "online") {
+            statusPill.classList.add("connected");
+        } else if (state === "offline") {
+            statusPill.classList.add("disconnected");
+        }
+    }
 }
 
-function showChatUI(username) {
-  currentUser = username;
-  meName.textContent = username;
-  authView.style.display = "none";
-  chatView.classList.add("active");
-  renderOnlineUsers();
-  renderMessages();
+function sendJson(data) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+        return false;
+    }
+
+    try {
+        socket.send(JSON.stringify(data));
+        return true;
+    } catch (error) {
+        console.error("Send error:", error);
+        return false;
+    }
 }
 
-function showAuthUI() {
-  currentUser = null;
-  activeRecipient = null;
-  chatView.classList.remove("active");
-  authView.style.display = "grid";
+function getConversation(key) {
+    if (!conversations[key]) {
+        conversations[key] = [];
+    }
+
+    return conversations[key];
 }
 
-function sendJson(payload) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
-    return false;
-  }
-  socket.send(JSON.stringify(payload));
-  return true;
+function showAuthError(message) {
+    if (authError) {
+        authError.textContent = message || "Xatolik yuz berdi.";
+    }
+
+    if (submitAuthBtn) {
+        submitAuthBtn.disabled = false;
+    }
 }
+
+function clearAuthError() {
+    if (authError) {
+        authError.textContent = "";
+    }
+}
+
+// ============================================
+// AUTH SCREEN
+// ============================================
+
+function setAuthMode(mode) {
+    authMode = mode;
+    clearAuthError();
+
+    if (authMode === "register") {
+        if (authTitle) {
+            authTitle.textContent = "Create account";
+        }
+
+        if (authSub) {
+            authSub.textContent = "Create your PyChat account";
+        }
+
+        if (confirmField) {
+            confirmField.style.display = "block";
+        }
+
+        if (passwordInput) {
+            passwordInput.autocomplete = "new-password";
+        }
+
+        if (submitAuthBtn) {
+            submitAuthBtn.textContent = "Create Account";
+        }
+
+        if (switchText) {
+            switchText.textContent = "Already have an account?";
+        }
+
+        if (switchModeBtn) {
+            switchModeBtn.textContent = "Sign in";
+        }
+    } else {
+        if (authTitle) {
+            authTitle.textContent = "Welcome back";
+        }
+
+        if (authSub) {
+            authSub.textContent = "Sign in to continue to PyChat";
+        }
+
+        if (confirmField) {
+            confirmField.style.display = "none";
+        }
+
+        if (passwordInput) {
+            passwordInput.autocomplete = "current-password";
+        }
+
+        if (submitAuthBtn) {
+            submitAuthBtn.textContent = "Sign In";
+        }
+
+        if (switchText) {
+            switchText.textContent = "Don't have an account?";
+        }
+
+        if (switchModeBtn) {
+            switchModeBtn.textContent = "Create account";
+        }
+    }
+}
+
+function showAuthScreen() {
+    joined = false;
+    currentUser = null;
+
+    if (authView) {
+        authView.style.display = "grid";
+    }
+
+    if (chatView) {
+        chatView.classList.remove("active");
+    }
+
+    if (messageInput) {
+        messageInput.disabled = true;
+    }
+
+    clearAuthError();
+
+    if (submitAuthBtn) {
+        submitAuthBtn.disabled = false;
+    }
+}
+
+function showChatScreen(username) {
+    if (!username) return;
+
+    currentUser = username;
+    joined = true;
+
+    if (authView) {
+        authView.style.display = "none";
+    }
+
+    if (chatView) {
+        chatView.classList.add("active");
+    }
+
+    if (meName) {
+        meName.textContent = username;
+    }
+
+    if (messageInput) {
+        messageInput.disabled = false;
+    }
+
+    if (submitAuthBtn) {
+        submitAuthBtn.disabled = false;
+    }
+
+    clearAuthError();
+    switchChat("general");
+}
+
+// ============================================
+// CHAT NAVIGATION
+// ============================================
+
+function switchChat(target) {
+    activeChat = normalizeUser(target) || "general";
+
+    getConversation(activeChat);
+
+    if (activeChat === "general") {
+        if (chatTargetTitle) {
+            chatTargetTitle.textContent = "General Chat";
+        }
+
+        if (chatTargetSub) {
+            chatTargetSub.textContent = "Public channel";
+        }
+
+        if (generalBtn) {
+            generalBtn.classList.add("active");
+        }
+    } else {
+        const originalName =
+            onlineUsers.find(
+                (u) => normalizeUser(u) === activeChat
+            ) || activeChat;
+
+        if (chatTargetTitle) {
+            chatTargetTitle.textContent = originalName;
+        }
+
+        const isOnline = onlineUsers.some(
+            (u) => normalizeUser(u) === activeChat
+        );
+
+        if (chatTargetSub) {
+            chatTargetSub.textContent = isOnline
+                ? "Private chat • Online"
+                : "Private chat • Offline";
+        }
+
+        if (generalBtn) {
+            generalBtn.classList.remove("active");
+        }
+    }
+
+    renderOnlineUsers();
+    renderMessages();
+}
+
+function getMessageConversationKey(message) {
+    const sender = normalizeUser(message.sender);
+    const recipient = normalizeUser(message.to);
+    const me = normalizeUser(currentUser);
+
+    if (!recipient) {
+        return "general";
+    }
+
+    return sender === me ? recipient : sender;
+}
+
+// ============================================
+// ONLINE USERS
+// ============================================
 
 function renderOnlineUsers() {
-  generalBtn.classList.toggle("active", !activeRecipient);
-  onlineUsersList.innerHTML = "";
+    if (!onlineUsersList) return;
 
-  const others = onlineUsers.filter((u) => u && u !== currentUser);
-  if (others.length === 0) {
-    const empty = document.createElement("div");
-    empty.style.fontSize = "12px";
-    empty.style.color = "var(--muted)";
-    empty.textContent = "Boshqa foydalanuvchi online emas";
-    onlineUsersList.appendChild(empty);
-    return;
-  }
+    onlineUsersList.innerHTML = "";
 
-  for (const user of others) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "user-btn" + (activeRecipient === user ? " active" : "");
-    btn.textContent = user;
-    btn.addEventListener("click", () => {
-      activeRecipient = user;
-      chatTargetTitle.textContent = user;
-      chatTargetSub.textContent = "Direct message";
-      renderOnlineUsers();
-      renderMessages();
+    const others = onlineUsers.filter(
+        (name) => normalizeUser(name) !== normalizeUser(currentUser)
+    );
+
+    if (!others.length) {
+        const empty = document.createElement("div");
+        empty.textContent = "No other users online";
+        empty.style.color = "#777";
+        empty.style.fontSize = "13px";
+        empty.style.padding = "8px";
+        onlineUsersList.appendChild(empty);
+        return;
+    }
+
+    others.forEach((username) => {
+        const name = String(username);
+        const key = normalizeUser(name);
+
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "user-btn";
+
+        if (activeChat === key) {
+            button.classList.add("active");
+        }
+
+        const label = document.createElement("span");
+        label.textContent = name;
+
+        const dot = document.createElement("span");
+        dot.textContent = "●";
+        dot.style.color = "#16a34a";
+
+        button.appendChild(label);
+        button.appendChild(dot);
+
+        button.addEventListener("click", () => {
+            switchChat(key);
+        });
+
+        onlineUsersList.appendChild(button);
     });
-    onlineUsersList.appendChild(btn);
-  }
 }
 
-function renderMessages() {
-  messagesBox.innerHTML = "";
-  const visible = allMessages.filter((m) => {
-    if (!activeRecipient) {
-      return !m.to;
-    }
-    return (
-      (m.sender === currentUser && m.to === activeRecipient) ||
-      (m.sender === activeRecipient && m.to === currentUser)
-    );
-  });
+function updateOnlineUsers(users) {
+    onlineUsers = Array.isArray(users)
+        ? users.filter((u) => typeof u === "string")
+        : [];
 
-  for (const m of visible) {
-    const el = document.createElement("div");
-    el.className = "msg" + (m.sender === currentUser ? " mine" : "");
+    renderOnlineUsers();
+
+    if (activeChat !== "general" && chatTargetSub) {
+        const isOnline = onlineUsers.some(
+            (u) => normalizeUser(u) === activeChat
+        );
+
+        chatTargetSub.textContent = isOnline
+            ? "Private chat • Online"
+            : "Private chat • Offline";
+    }
+}
+
+// ============================================
+// MESSAGE DISPLAY
+// ============================================
+
+function renderMessages() {
+    if (!messagesBox) return;
+
+    messagesBox.innerHTML = "";
+
+    const messages = getConversation(activeChat);
+
+    if (!messages.length) {
+        const empty = document.createElement("div");
+        empty.textContent = "No messages yet. Start a conversation!";
+        empty.style.color = "#777";
+        empty.style.textAlign = "center";
+        empty.style.padding = "24px 8px";
+
+        messagesBox.appendChild(empty);
+        return;
+    }
+
+    messages.forEach((message) => {
+        renderOneMessage(message);
+    });
+
+    messagesBox.scrollTop = messagesBox.scrollHeight;
+}
+
+function renderOneMessage(message) {
+    if (!messagesBox) return;
+
+    const mine =
+        normalizeUser(message.sender) === normalizeUser(currentUser);
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "msg";
+
+    if (mine) {
+        wrapper.classList.add("mine");
+    }
 
     const meta = document.createElement("div");
     meta.className = "msg-meta";
-    const timeStr = m.time ? new Date(m.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-    meta.textContent = `${m.sender}${timeStr ? " · " + timeStr : ""}`;
 
-    const text = document.createElement("div");
-    text.className = "msg-text";
-    text.textContent = m.text;
+    const time = formatTime(message.time);
 
-    el.appendChild(meta);
-    el.appendChild(text);
-    messagesBox.appendChild(el);
-  }
-  messagesBox.scrollTop = messagesBox.scrollHeight;
+    meta.textContent = time
+        ? `${message.sender} • ${time}`
+        : String(message.sender || "");
+
+    if (mine && Number.isInteger(message.id)) {
+        const deleteButton = document.createElement("button");
+
+        deleteButton.type = "button";
+        deleteButton.textContent = " ×";
+        deleteButton.title = "Delete message";
+        deleteButton.style.background = "transparent";
+        deleteButton.style.border = "none";
+        deleteButton.style.color = "inherit";
+        deleteButton.style.cursor = "pointer";
+
+        deleteButton.addEventListener("click", () => {
+            sendJson({
+                type: "DELETE_MESSAGE",
+                id: message.id
+            });
+        });
+
+        meta.appendChild(deleteButton);
+    }
+
+    const textElement = document.createElement("div");
+    textElement.className = "msg-text";
+
+    const content = String(message.text || "");
+
+    if (content.startsWith("data:image/")) {
+        const img = document.createElement("img");
+
+        img.src = content;
+        img.alt = "Shared image";
+        img.style.maxWidth = "220px";
+        img.style.maxHeight = "220px";
+        img.style.borderRadius = "10px";
+        img.style.display = "block";
+
+        textElement.appendChild(img);
+    } else {
+        textElement.textContent = content;
+    }
+
+    wrapper.appendChild(meta);
+    wrapper.appendChild(textElement);
+
+    messagesBox.appendChild(wrapper);
 }
 
-function handleServerPacket(data) {
-  switch (data.type) {
-    case "AUTH_OK": {
-      if (data.token) {
-        localStorage.setItem(SESSION_KEY, data.token);
-      }
-      setAuthError("");
-      showChatUI(data.username);
-      break;
+function receiveMessage(message) {
+    if (!message || typeof message !== "object") return;
+
+    const key = getMessageConversationKey(message);
+    const list = getConversation(key);
+
+    if (
+        message.id &&
+        list.some((item) => item.id === message.id)
+    ) {
+        return;
     }
-    case "AUTH_ERROR": {
-      setAuthError(data.message || "Autentifikatsiya xatosi.");
-      break;
-    }
-    case "SESSION_EXPIRED": {
-      localStorage.removeItem(SESSION_KEY);
-      showAuthUI();
-      break;
-    }
-    case "HISTORY": {
-      allMessages = Array.isArray(data.messages) ? data.messages : [];
-      renderMessages();
-      break;
-    }
-    case "MESSAGE": {
-      if (!allMessages.some((item) => item.id && item.id === data.id)) {
-        allMessages.push(data);
+
+    list.push(message);
+
+    if (key === activeChat) {
         renderMessages();
-      }
-      break;
     }
-    case "MESSAGE_DELETED": {
-      allMessages = allMessages.filter((item) => item.id !== data.id);
-      renderMessages();
-      break;
-    }
-    case "ONLINE_USERS": {
-      onlineUsers = Array.isArray(data.users) ? data.users : [];
-      renderOnlineUsers();
-      break;
-    }
-    case "ERROR": {
-      if (data.message) {
-        alert(data.message);
-      }
-      break;
-    }
-    default:
-      break;
-  }
+
+    renderOnlineUsers();
 }
+
+function receiveHistory(messages) {
+    conversations = {
+        general: []
+    };
+
+    if (Array.isArray(messages)) {
+        messages.forEach((message) => {
+            const key = getMessageConversationKey(message);
+            getConversation(key).push(message);
+        });
+    }
+
+    renderMessages();
+    renderOnlineUsers();
+}
+
+function deleteMessage(messageId) {
+    Object.keys(conversations).forEach((key) => {
+        conversations[key] = conversations[key].filter(
+            (message) => message.id !== messageId
+        );
+    });
+
+    renderMessages();
+}
+
+// ============================================
+// AUTHENTICATION
+// ============================================
+
+function submitAuthentication(event) {
+    event.preventDefault();
+
+    clearAuthError();
+
+    const username = (usernameInput?.value || "").trim();
+    const password = passwordInput?.value || "";
+
+    if (!username || !password) {
+        showAuthError("Username va parolni kiriting.");
+        return;
+    }
+
+    if (authMode === "register") {
+        const confirm = confirmPasswordInput?.value || "";
+
+        if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+            showAuthError(
+                "Username 3-20 belgi: harf, raqam yoki _ bo'lishi kerak."
+            );
+            return;
+        }
+
+        if (password.length < 8) {
+            showAuthError("Parol kamida 8 belgidan iborat bo'lsin.");
+            return;
+        }
+
+        if (password !== confirm) {
+            showAuthError("Parollar bir xil emas.");
+            return;
+        }
+    }
+
+    const packet = {
+        type: authMode === "register" ? "REGISTER" : "LOGIN",
+        username,
+        password
+    };
+
+    pendingAuth = packet;
+
+    if (submitAuthBtn) {
+        submitAuthBtn.disabled = true;
+        submitAuthBtn.textContent =
+            authMode === "register" ? "Creating..." : "Signing in...";
+    }
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        const sent = sendJson(pendingAuth);
+
+        if (sent) {
+            pendingAuth = null;
+            return;
+        }
+    }
+
+    connectSocket();
+}
+
+function handleAuthSuccess(data) {
+    if (data.token) {
+        localStorage.setItem(SESSION_KEY, data.token);
+    }
+
+    if (data.username) {
+        showChatScreen(data.username);
+    }
+
+    pendingAuth = null;
+    resumeAttempted = true;
+
+    if (submitAuthBtn) {
+        submitAuthBtn.disabled = false;
+    }
+}
+
+// ============================================
+// WEBSOCKET
+// ============================================
 
 function connectSocket() {
-  if (reconnectTimer) {
+    if (
+        socket &&
+        (
+            socket.readyState === WebSocket.OPEN ||
+            socket.readyState === WebSocket.CONNECTING
+        )
+    ) {
+        return;
+    }
+
     clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
 
-  setConnectionState("", "Connecting...");
-  const ws = new WebSocket(WS_URL);
-  socket = ws;
+    setStatus("connecting", "Connecting...");
 
-  ws.addEventListener("open", () => {
-    if (socket !== ws) return;
-    setConnectionState("connected", "Connected");
-    setAuthError("");
-    const savedToken = localStorage.getItem(SESSION_KEY);
-    if (savedToken) {
-      sendJson({ type: "RESUME_SESSION", token: savedToken });
-    }
-  });
-
-  ws.addEventListener("message", (event) => {
-    if (socket !== ws) return;
     try {
-      const data = JSON.parse(event.data);
-      handleServerPacket(data);
-    } catch (_) {
-      // ignore invalid json
+        socket = new WebSocket(WS_URL);
+    } catch (error) {
+        console.error("WebSocket error:", error);
+        setStatus("offline", "Disconnected");
+        scheduleReconnect();
+        return;
     }
-  });
 
-  ws.addEventListener("close", () => {
-    if (socket !== ws) return;
-    setConnectionState("disconnected", "Disconnected");
-    reconnectTimer = setTimeout(connectSocket, 2500);
-  });
+    const thisSocket = socket;
+    resumeAttempted = false;
 
-  ws.addEventListener("error", () => {
-    if (socket !== ws) return;
-    setConnectionState("disconnected", "Disconnected");
-  });
+    thisSocket.addEventListener("open", () => {
+        if (socket !== thisSocket) return;
+
+        reconnectDelay = 2000;
+        setStatus("online", "Connected");
+
+        clearInterval(pingTimer);
+
+        pingTimer = setInterval(() => {
+            if (socket === thisSocket) {
+                sendJson({ type: "PING" });
+            }
+        }, 25000);
+
+        // Pending login/register takes priority.
+        if (pendingAuth) {
+            const sent = sendJson(pendingAuth);
+
+            if (sent) {
+                pendingAuth = null;
+            }
+
+            return;
+        }
+
+        // Try to restore the previous session.
+        const token = localStorage.getItem(SESSION_KEY);
+
+        if (token && !resumeAttempted) {
+            resumeAttempted = true;
+
+            sendJson({
+                type: "RESUME_SESSION",
+                token
+            });
+
+            return;
+        }
+
+        if (!joined) {
+            showAuthScreen();
+        }
+    });
+
+    thisSocket.addEventListener("message", (event) => {
+        if (socket !== thisSocket) return;
+
+        let data;
+
+        try {
+            data = JSON.parse(event.data);
+        } catch (error) {
+            console.error("Invalid server response:", event.data);
+            return;
+        }
+
+        switch (data.type) {
+            case "AUTH_OK":
+                handleAuthSuccess(data);
+                break;
+
+            case "AUTH_ERROR":
+                pendingAuth = null;
+                showAuthError(data.message || "Authentication failed.");
+
+                if (submitAuthBtn) {
+                    submitAuthBtn.disabled = false;
+                    submitAuthBtn.textContent =
+                        authMode === "register"
+                            ? "Create Account"
+                            : "Sign In";
+                }
+                break;
+
+            case "SESSION_EXPIRED":
+                localStorage.removeItem(SESSION_KEY);
+                joined = false;
+                currentUser = null;
+                showAuthScreen();
+                break;
+
+            case "WELCOME":
+                if (data.username) {
+                    showChatScreen(data.username);
+                }
+                break;
+
+            case "ONLINE_USERS":
+                updateOnlineUsers(data.users || []);
+                break;
+
+            case "HISTORY":
+                receiveHistory(data.messages || []);
+                break;
+
+            case "MESSAGE":
+                receiveMessage(data);
+                break;
+
+            case "MESSAGE_DELETED":
+                deleteMessage(data.id);
+                break;
+
+            case "ERROR":
+                console.error("Server error:", data.message);
+
+                if (!joined) {
+                    showAuthError(data.message);
+                }
+                break;
+
+            case "PONG":
+                break;
+
+            default:
+                console.log("Unknown server packet:", data);
+        }
+    });
+
+    thisSocket.addEventListener("close", () => {
+        if (socket !== thisSocket) return;
+
+        clearInterval(pingTimer);
+
+        joined = false;
+
+        setStatus("offline", "Reconnecting...");
+        scheduleReconnect();
+    });
+
+    thisSocket.addEventListener("error", (error) => {
+        console.error("WebSocket connection error:", error);
+        setStatus("offline", "Connection error");
+    });
 }
 
-togglePwBtn.addEventListener("click", () => {
-  const hidden = passwordInput.type === "password";
-  passwordInput.type = hidden ? "text" : "password";
-  togglePwBtn.textContent = hidden ? "Hide" : "Show";
+function scheduleReconnect() {
+    clearTimeout(reconnectTimer);
+
+    reconnectTimer = setTimeout(() => {
+        if (
+            !socket ||
+            (
+                socket.readyState !== WebSocket.OPEN &&
+                socket.readyState !== WebSocket.CONNECTING
+            )
+        ) {
+            connectSocket();
+        }
+    }, reconnectDelay);
+
+    reconnectDelay = Math.min(reconnectDelay * 1.5, 10000);
+}
+
+// ============================================
+// EVENT LISTENERS
+// ============================================
+
+authForm?.addEventListener("submit", submitAuthentication);
+
+switchModeBtn?.addEventListener("click", () => {
+    setAuthMode(
+        authMode === "login" ? "register" : "login"
+    );
 });
 
-switchModeBtn.addEventListener("click", () => {
-  setMode(!isRegisterMode);
+togglePwBtn?.addEventListener("click", () => {
+    if (!passwordInput) return;
+
+    const show = passwordInput.type === "password";
+
+    passwordInput.type = show ? "text" : "password";
+    togglePwBtn.textContent = show ? "Hide" : "Show";
 });
 
-authForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  setAuthError("");
+generalBtn?.addEventListener("click", () => {
+    switchChat("general");
+});
 
-  const username = (usernameInput.value || "").trim().toLowerCase();
-  const password = passwordInput.value || "";
+messageForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
 
-  if (!username || !password) {
-    setAuthError("Username va parolni kiriting.");
-    return;
-  }
+    if (!joined || !currentUser) return;
 
-  if (isRegisterMode) {
-    const confirmPw = confirmPasswordInput.value || "";
-    if (password !== confirmPw) {
-      setAuthError("Parollar bir xil emas.");
-      return;
+    const text = (messageInput?.value || "").trim();
+
+    if (!text) return;
+
+    const sent = sendJson({
+        type: "MESSAGE",
+        text,
+        to: activeChat === "general" ? null : activeChat
+    });
+
+    if (sent && messageInput) {
+        messageInput.value = "";
+        messageInput.focus();
     }
-    const ok = sendJson({ type: "REGISTER", username, password });
-    if (!ok) {
-      setAuthError("Server bilan aloqa yo'q. Qayta ulanilmoqda...");
-      connectSocket();
+});
+
+logoutBtn?.addEventListener("click", () => {
+    const token = localStorage.getItem(SESSION_KEY);
+
+    sendJson({
+        type: "LOGOUT",
+        token
+    });
+
+    localStorage.removeItem(SESSION_KEY);
+
+    pendingAuth = null;
+    joined = false;
+    currentUser = null;
+
+    conversations = {
+        general: []
+    };
+
+    onlineUsers = [];
+    activeChat = "general";
+
+    if (messageInput) {
+        messageInput.value = "";
     }
-  } else {
-    const ok = sendJson({ type: "LOGIN", username, password });
-    if (!ok) {
-      setAuthError("Server bilan aloqa yo'q. Qayta ulanilmoqda...");
-      connectSocket();
+
+    if (usernameInput) {
+        usernameInput.value = "";
     }
-  }
+
+    if (passwordInput) {
+        passwordInput.value = "";
+    }
+
+    if (confirmPasswordInput) {
+        confirmPasswordInput.value = "";
+    }
+
+    setAuthMode("login");
+    showAuthScreen();
 });
 
-generalBtn.addEventListener("click", () => {
-  activeRecipient = null;
-  chatTargetTitle.textContent = "General Chat";
-  chatTargetSub.textContent = "Public channel";
-  renderOnlineUsers();
-  renderMessages();
-});
+// ============================================
+// START
+// ============================================
 
-messageForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const text = (messageInput.value || "").trim();
-  if (!text) return;
-
-  const ok = sendJson({
-    type: "MESSAGE",
-    to: activeRecipient || "general",
-    text,
-  });
-  if (ok) {
-    messageInput.value = "";
-  }
-});
-
-logoutBtn.addEventListener("click", () => {
-  const token = localStorage.getItem(SESSION_KEY);
-  sendJson({ type: "LOGOUT", token });
-  localStorage.removeItem(SESSION_KEY);
-  showAuthUI();
-});
-
+setAuthMode("login");
+showAuthScreen();
 connectSocket();
