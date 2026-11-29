@@ -227,7 +227,6 @@ function connect() {
 
         ws.onmessage = (event) => {
             let packet;
-
             try {
                 packet = JSON.parse(event.data);
             } catch {
@@ -372,7 +371,6 @@ async function register() {
 
 async function resumeSession() {
     const token = localStorage.getItem(SESSION_KEY);
-
     if (!token) return;
 
     username = localStorage.getItem(USER_KEY) || "";
@@ -397,7 +395,6 @@ function handlePacket(packet, onSuccess, onError) {
     switch (packet.type) {
         case "AUTH_OK": {
             username = extractName(packet.username, username);
-
             const token = packet.session_token || packet.token;
 
             if (token) {
