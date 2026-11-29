@@ -21,7 +21,6 @@ HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8765"))
 SESSION_TTL_DAYS = 30
 MAX_MESSAGE_CHARS = 2000
-MAX_IMAGE_CHARS = 1_500_000
 
 active_sockets: dict[WebSocket, dict[str, Any]] = {}
 db_pool: asyncpg.Pool | None = None
@@ -63,8 +62,7 @@ async def send_json(ws: WebSocket, payload: dict[str, Any]) -> bool:
     try:
         await ws.send_text(json.dumps(payload, ensure_ascii=False))
         return True
-    except Exception as exc:
-        print("SEND ERROR:", repr(exc))
+    except Exception:
         return False
 
 
@@ -136,7 +134,7 @@ async def send_chat_history(ws: WebSocket, current_user: str) -> None:
                OR LOWER(sender_username) = LOWER($1)
                OR LOWER(recipient_username) = LOWER($1)
             ORDER BY id DESC
-            LIMIT 150
+            LIMIT 100
             """,
             current_user,
         )
@@ -162,14 +160,6 @@ async def complete_login(ws: WebSocket, username: str, token: str | None = None)
             "type": "AUTH_OK",
             "username": username,
             "token": session_token,
-        },
-    )
-    await send_json(
-        ws,
-        {
-            "type": "WELCOME",
-            "username": username,
-            "message": "Welcome to PyChat!",
         },
     )
     await send_chat_history(ws, username)
@@ -262,20 +252,10 @@ async def handle_message(ws: WebSocket, data: dict[str, Any]) -> None:
     assert db_pool is not None
     sender = active_sockets.get(ws, {}).get("user")
     if not sender:
-        await send_json(ws, {"type": "ERROR", "message": "Avval tizimga kiring."})
         return
 
     text = (data.get("text") or "").strip()
-    if not text:
-        return
-
-    is_image = text.startswith("data:image/")
-    if is_image:
-        if len(text) > MAX_IMAGE_CHARS:
-            await send_json(ws, {"type": "ERROR", "message": "Rasm hajmi juda katta."})
-            return
-    elif len(text) > MAX_MESSAGE_CHARS:
-        await send_json(ws, {"type": "ERROR", "message": "Xabar juda uzun (max 2000 belgi)."})
+    if not text or len(text) > MAX_MESSAGE_CHARS:
         return
 
     raw_to = normalize_username(data.get("to") or "")
@@ -321,59 +301,11 @@ async def handle_message(ws: WebSocket, data: dict[str, Any]) -> None:
         await asyncio.gather(*(send_json(sock, packet) for sock in targets), return_exceptions=True)
 
 
-async def handle_delete_message(ws: WebSocket, data: dict[str, Any]) -> None:
-    assert db_pool is not None
-    sender = active_sockets.get(ws, {}).get("user")
-    if not sender:
-        return
-
-    msg_id = data.get("id")
-    if not isinstance(msg_id, int):
-        return
-
-    async with db_pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            DELETE FROM messages
-            WHERE id = $1 AND LOWER(sender_username) = LOWER($2)
-            RETURNING id, sender_username, recipient_username
-            """,
-            msg_id,
-            sender,
-        )
-
-    if not row:
-        await send_json(ws, {"type": "ERROR", "message": "Faqat o'z xabaringizni o'chira olasiz."})
-        return
-
-    recipient = row["recipient_username"]
-    packet = {"type": "MESSAGE_DELETED", "id": row["id"]}
-
-    if recipient:
-        targets = [
-            sock
-            for sock, info in active_sockets.items()
-            if info.get("user") in (sender, recipient)
-        ]
-    else:
-        targets = [
-            sock
-            for sock, info in active_sockets.items()
-            if info.get("user")
-        ]
-
-    if targets:
-        await asyncio.gather(*(send_json(sock, packet) for sock in targets), return_exceptions=True)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global db_pool
     db_pool = await create_pool()
     await create_tables(db_pool)
-    async with db_pool.acquire() as conn:
-        user_count = await conn.fetchval("SELECT COUNT(*) FROM users")
-    print(f"DB READY | existing_users={user_count}")
     print(f"PYCHAT SERVER LISTENING on http://{HOST}:{PORT}")
     try:
         yield
@@ -391,7 +323,8 @@ async def root_health():
     return PlainTextResponse("OK\n", status_code=200)
 
 
-async def _run_ws(ws: WebSocket) -> None:
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     active_sockets[ws] = {"user": None}
     try:
@@ -400,32 +333,23 @@ async def _run_ws(ws: WebSocket) -> None:
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
-                await send_json(ws, {"type": "ERROR", "message": "Noto'g'ri JSON format."})
                 continue
 
-            try:
-                msg_type = (data.get("type") or "").upper()
-                if msg_type == "REGISTER":
-                    await handle_register(ws, data)
-                elif msg_type == "LOGIN":
-                    await handle_login(ws, data)
-                elif msg_type == "RESUME_SESSION":
-                    await handle_resume_session(ws, data)
-                elif msg_type == "LOGOUT":
-                    await handle_logout(ws, data)
-                elif msg_type == "MESSAGE":
-                    await handle_message(ws, data)
-                elif msg_type == "DELETE_MESSAGE":
-                    await handle_delete_message(ws, data)
-                elif msg_type == "PING":
-                    await send_json(ws, {"type": "PONG"})
-            except Exception as action_exc:
-                print("ACTION ERROR:", repr(action_exc))
-                await send_json(ws, {"type": "AUTH_ERROR", "message": f"Server xatosi: {type(action_exc).__name__}"})
+            msg_type = (data.get("type") or "").upper()
+            if msg_type == "REGISTER":
+                await handle_register(ws, data)
+            elif msg_type == "LOGIN":
+                await handle_login(ws, data)
+            elif msg_type == "RESUME_SESSION":
+                await handle_resume_session(ws, data)
+            elif msg_type == "LOGOUT":
+                await handle_logout(ws, data)
+            elif msg_type == "MESSAGE":
+                await handle_message(ws, data)
     except WebSocketDisconnect:
         pass
-    except Exception as exc:
-        print("WS ERROR:", repr(exc))
+    except Exception:
+        pass
     finally:
         was_authed = bool(active_sockets.get(ws, {}).get("user"))
         active_sockets.pop(ws, None)
@@ -433,11 +357,7 @@ async def _run_ws(ws: WebSocket) -> None:
             await broadcast_online_users()
 
 
-@app.websocket("/ws")
-async def ws_endpoint(ws: WebSocket):
-    await _run_ws(ws)
+if __name__ == "__main__":
+    import uvicorn
 
-
-@app.websocket("/")
-async def ws_root_endpoint(ws: WebSocket):
-    await _run_ws(ws)
+    uvicorn.run("server:app", host=HOST, port=PORT, log_level="info")
