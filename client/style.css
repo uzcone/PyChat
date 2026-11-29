@@ -132,7 +132,7 @@ button:disabled {
 
 /* AUTH */
 
-.login-screen {
+.login-screen:not(.hidden) {
     flex: 1;
     width: 100%;
     display: grid;
@@ -730,7 +730,7 @@ button:disabled {
         font-size: 10px;
     }
 
-    .login-screen {
+    .login-screen:not(.hidden) {
         padding: 24px 14px 40px;
     }
 
