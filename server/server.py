@@ -1,363 +1,369 @@
+import os
+import json
 import asyncio
 import hashlib
-import hmac
-import json
-import os
 import secrets
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
-from typing import Any
+import re
 
 import asyncpg
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import PlainTextResponse
-
-try:
-    from database import create_pool, create_tables
-except ImportError:
-    from server.database import create_pool, create_tables
-
-HOST = os.getenv("HOST", "0.0.0.0")
-PORT = int(os.getenv("PORT", "8765"))
-SESSION_TTL_DAYS = 30
-MAX_MESSAGE_CHARS = 2000
-
-active_sockets: dict[WebSocket, dict[str, Any]] = {}
-db_pool: asyncpg.Pool | None = None
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
 
 
-def now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+# =====================================
+# PYCHAT SERVER CONFIGURATION
+# =====================================
+
+HOST = "0.0.0.0"
+PORT = int(os.environ.get("PORT", 8765))
+
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
+db_pool = None
+
+# Connected users: {websocket: {"id": ..., "username": ...}}
+clients = {}
 
 
-def normalize_username(raw: str) -> str:
-    return (raw or "").strip().lower()
+# =====================================
+# PASSWORD SECURITY
+# =====================================
 
-
-def is_valid_username(username: str) -> bool:
-    if not (3 <= len(username) <= 20):
-        return False
-    return all(ch.isalnum() or ch == "_" for ch in username)
-
-
-def create_password_hash(password: str, salt: str | None = None) -> tuple[str, str]:
-    salt_hex = salt or secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac(
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    hashed = hashlib.pbkdf2_hmac(
         "sha256",
         password.encode("utf-8"),
-        salt_hex.encode("utf-8"),
-        120_000,
-    ).hex()
-    return salt_hex, digest
+        salt,
+        310000
+    )
+    return f"{salt.hex()}${hashed.hex()}"
 
 
-def verify_password(password: str, salt_hex: str, expected_hash: str) -> bool:
-    if not salt_hex or not expected_hash:
-        return False
-    _, actual_hash = create_password_hash(password, salt_hex)
-    return hmac.compare_digest(actual_hash, expected_hash)
-
-
-async def send_json(ws: WebSocket, payload: dict[str, Any]) -> bool:
+def verify_password(password: str, stored_hash: str) -> bool:
     try:
-        await ws.send_text(json.dumps(payload, ensure_ascii=False))
-        return True
-    except Exception:
+        salt_hex, hash_hex = stored_hash.split("$")
+        salt = bytes.fromhex(salt_hex)
+        new_hash = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            salt,
+            310000
+        )
+        return secrets.compare_digest(new_hash.hex(), hash_hex)
+    except (ValueError, TypeError):
         return False
 
 
-def get_online_users() -> list[str]:
-    return sorted(
-        {
-            info["user"]
-            for info in active_sockets.values()
-            if info.get("user")
-        }
+# =====================================
+# DATABASE INITIALIZATION
+# =====================================
+
+async def init_database():
+    global db_pool
+
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is missing!")
+
+    db_pool = await asyncpg.create_pool(
+        dsn=DATABASE_URL,
+        min_size=1,
+        max_size=5,
+        command_timeout=30
     )
 
+    async with db_pool.acquire() as connection:
+        await connection.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id BIGSERIAL PRIMARY KEY,
+                username VARCHAR(30) NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                avatar_type VARCHAR(20) DEFAULT 'preset',
+                avatar_value TEXT DEFAULT 'avatar-1',
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            );
+        """)
 
-async def broadcast_online_users() -> None:
-    users = get_online_users()
-    packet = {"type": "ONLINE_USERS", "users": users}
-    targets = [ws for ws, info in active_sockets.items() if info.get("user")]
-    if targets:
-        await asyncio.gather(*(send_json(ws, packet) for ws in targets), return_exceptions=True)
+        await connection.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id BIGSERIAL PRIMARY KEY,
+                sender_id BIGINT NOT NULL REFERENCES users(id),
+                recipient_id BIGINT REFERENCES users(id),
+                content TEXT NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                read_at TIMESTAMPTZ
+            );
+        """)
 
-
-async def create_session(username: str) -> str:
-    assert db_pool is not None
-    token = secrets.token_urlsafe(32)
-    expires_at = now_utc() + timedelta(days=SESSION_TTL_DAYS)
-    async with db_pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO sessions (token, username, expires_at) VALUES ($1, $2, $3)",
-            token,
-            username,
-            expires_at,
-        )
-    return token
-
-
-async def validate_session(token: str) -> str | None:
-    assert db_pool is not None
-    if not token:
-        return None
-    async with db_pool.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT username, expires_at FROM sessions WHERE token = $1",
-            token,
-        )
-        if not row:
-            return None
-        if row["expires_at"] <= now_utc():
-            await conn.execute("DELETE FROM sessions WHERE token = $1", token)
-            return None
-        return row["username"]
+    print("PostgreSQL connected successfully.")
 
 
-async def delete_session(token: str) -> None:
-    assert db_pool is not None
-    if not token:
-        return
-    async with db_pool.acquire() as conn:
-        await conn.execute("DELETE FROM sessions WHERE token = $1", token)
+# =====================================
+# SEND & BROADCAST HELPERS
+# =====================================
+
+async def send_packet(websocket, packet: dict):
+    await websocket.send(json.dumps(packet, ensure_ascii=False))
 
 
-async def send_chat_history(ws: WebSocket, current_user: str) -> None:
-    assert db_pool is not None
-    async with db_pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT id, sender_username, recipient_username, content, created_at
-            FROM messages
-            WHERE recipient_username IS NULL
-               OR LOWER(sender_username) = LOWER($1)
-               OR LOWER(recipient_username) = LOWER($1)
-            ORDER BY id DESC
-            LIMIT 100
-            """,
-            current_user,
-        )
-    items = [
+async def broadcast_packet(packet: dict):
+    disconnected = []
+
+    for websocket in list(clients.keys()):
+        try:
+            await send_packet(websocket, packet)
+        except ConnectionClosed:
+            disconnected.append(websocket)
+        except Exception as error:
+            print("Broadcast warning:", str(error))
+            disconnected.append(websocket)
+
+    for websocket in disconnected:
+        clients.pop(websocket, None)
+
+
+async def broadcast_users():
+    users = [client["username"] for client in clients.values()]
+    await broadcast_packet({
+        "type": "USERS",
+        "users": users,
+        "count": len(users)
+    })
+
+
+async def broadcast_message(packet: dict):
+    await broadcast_packet(packet)
+
+
+# =====================================
+# AUTHENTICATION
+# =====================================
+
+async def authenticate(packet: dict):
+    action = packet.get("type")
+    username = packet.get("username", "")
+    password = packet.get("password", "")
+
+    if not isinstance(username, str) or not isinstance(password, str):
+        raise ValueError("Invalid credentials format.")
+
+    username = username.strip()
+
+    if not re.fullmatch(r"[a-zA-Z0-9_]{3,30}", username):
+        raise ValueError("Username must contain 3-30 letters, numbers or underscores.")
+
+    if len(password) < 8 or len(password) > 128:
+        raise ValueError("Password must contain 8-128 characters.")
+
+    async with db_pool.acquire() as connection:
+        if action == "REGISTER":
+            password_hash = await asyncio.to_thread(hash_password, password)
+            try:
+                user = await connection.fetchrow("""
+                    INSERT INTO users (username, password_hash)
+                    VALUES ($1, $2)
+                    RETURNING id, username
+                """, username, password_hash)
+                return user
+            except asyncpg.UniqueViolationError:
+                raise ValueError("This username is already taken.")
+
+        elif action == "LOGIN":
+            user = await connection.fetchrow("""
+                SELECT id, username, password_hash
+                FROM users
+                WHERE username = $1
+            """, username)
+
+            if not user:
+                raise ValueError("Incorrect username or password.")
+
+            is_valid = await asyncio.to_thread(
+                verify_password,
+                password,
+                user["password_hash"]
+            )
+
+            if not is_valid:
+                raise ValueError("Incorrect username or password.")
+
+            return user
+
+        else:
+            raise ValueError("Unknown authentication request.")
+
+
+# =====================================
+# SAVE & LOAD MESSAGES
+# =====================================
+
+async def save_message(user_id: int, message: str):
+    async with db_pool.acquire() as connection:
+        await connection.execute("""
+            INSERT INTO messages (sender_id, content)
+            VALUES ($1, $2)
+        """, user_id, message)
+
+
+async def get_recent_messages(limit: int = 50):
+    async with db_pool.acquire() as connection:
+        rows = await connection.fetch("""
+            SELECT u.username, m.content
+            FROM messages m
+            JOIN users u ON u.id = m.sender_id
+            WHERE m.recipient_id IS NULL
+            ORDER BY m.created_at DESC, m.id DESC
+            LIMIT $1
+        """, limit)
+
+    return [
         {
-            "id": r["id"],
-            "sender": r["sender_username"],
-            "to": r["recipient_username"],
-            "text": r["content"],
-            "time": r["created_at"].isoformat(),
+            "username": row["username"],
+            "message": row["content"]
         }
-        for r in reversed(rows)
+        for row in reversed(rows)
     ]
-    await send_json(ws, {"type": "HISTORY", "messages": items})
 
 
-async def complete_login(ws: WebSocket, username: str, token: str | None = None) -> None:
-    session_token = token or await create_session(username)
-    active_sockets[ws]["user"] = username
-    await send_json(
-        ws,
-        {
-            "type": "AUTH_OK",
-            "username": username,
-            "token": session_token,
-        },
-    )
-    await send_chat_history(ws, username)
-    await broadcast_online_users()
+# =====================================
+# HANDLE CLIENT
+# =====================================
 
+async def handle_client(websocket):
+    user = None
+    username = None
 
-async def handle_register(ws: WebSocket, data: dict[str, Any]) -> None:
-    assert db_pool is not None
-    username = normalize_username(data.get("username", ""))
-    password = data.get("password", "")
+    try:
+        raw_packet = await asyncio.wait_for(websocket.recv(), timeout=30)
+        packet = json.loads(raw_packet)
+        user = await authenticate(packet)
+        username = user["username"]
 
-    if not is_valid_username(username):
-        await send_json(
-            ws,
-            {"type": "AUTH_ERROR", "message": "Username 3-20 belgi (harf, raqam, _) bo'lsin."},
+        already_online = any(
+            client["username"] == username
+            for client in clients.values()
         )
-        return
-    if len(password) < 8:
-        await send_json(
-            ws,
-            {"type": "AUTH_ERROR", "message": "Parol kamida 8 belgidan iborat bo'lsin."},
-        )
-        return
 
-    salt_hex, digest_hex = create_password_hash(password)
-    async with db_pool.acquire() as conn:
-        existing = await conn.fetchval(
-            "SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)",
-            username,
-        )
-        if existing:
-            await send_json(ws, {"type": "AUTH_ERROR", "message": "Username already exists."})
+        if already_online:
+            await send_packet(websocket, {
+                "type": "ERROR",
+                "message": "This account is already online."
+            })
             return
 
-        await conn.execute(
-            "INSERT INTO users (username, password_salt, password_hash) VALUES ($1, $2, $3)",
-            username,
-            salt_hex,
-            digest_hex,
-        )
+        clients[websocket] = {
+            "id": user["id"],
+            "username": username
+        }
 
-    await complete_login(ws, username)
+        await send_packet(websocket, {
+            "type": "WELCOME",
+            "username": username,
+            "message": f"Welcome to PyChat, {username}!"
+        })
 
+        history = await get_recent_messages(limit=50)
+        await send_packet(websocket, {
+            "type": "HISTORY",
+            "messages": history
+        })
 
-async def handle_login(ws: WebSocket, data: dict[str, Any]) -> None:
-    assert db_pool is not None
-    username = normalize_username(data.get("username", ""))
-    password = data.get("password", "")
+        await broadcast_message({
+            "type": "NOTICE",
+            "message": f"{username} joined PyChat."
+        })
 
-    if not username or not password:
-        await send_json(
-            ws,
-            {"type": "AUTH_ERROR", "message": "Username va parolni kiriting."},
-        )
-        return
+        await broadcast_users()
+        print(f"{username} connected.")
 
-    async with db_pool.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT username, password_salt, password_hash FROM users WHERE LOWER(username) = LOWER($1)",
-            username,
-        )
-
-    if not row or not verify_password(password, row["password_salt"], row["password_hash"]):
-        await send_json(
-            ws,
-            {"type": "AUTH_ERROR", "message": "Username yoki parol noto'g'ri."},
-        )
-        return
-
-    await complete_login(ws, row["username"])
-
-
-async def handle_resume_session(ws: WebSocket, data: dict[str, Any]) -> None:
-    token = (data.get("token") or "").strip()
-    username = await validate_session(token)
-    if not username:
-        await send_json(ws, {"type": "SESSION_EXPIRED"})
-        return
-    await complete_login(ws, username, token=token)
-
-
-async def handle_logout(ws: WebSocket, data: dict[str, Any]) -> None:
-    token = (data.get("token") or "").strip()
-    await delete_session(token)
-    active_sockets[ws]["user"] = None
-    await broadcast_online_users()
-
-
-async def handle_message(ws: WebSocket, data: dict[str, Any]) -> None:
-    assert db_pool is not None
-    sender = active_sockets.get(ws, {}).get("user")
-    if not sender:
-        return
-
-    text = (data.get("text") or "").strip()
-    if not text or len(text) > MAX_MESSAGE_CHARS:
-        return
-
-    raw_to = normalize_username(data.get("to") or "")
-    recipient = raw_to if raw_to and raw_to != "general" and raw_to != sender else None
-
-    created_dt = now_utc()
-    async with db_pool.acquire() as conn:
-        created_id = await conn.fetchval(
-            """
-            INSERT INTO messages (sender_username, recipient_username, content, created_at)
-            VALUES ($1, $2, $3, $4)
-            RETURNING id
-            """,
-            sender,
-            recipient,
-            text,
-            created_dt,
-        )
-
-    packet = {
-        "type": "MESSAGE",
-        "id": created_id,
-        "sender": sender,
-        "to": recipient,
-        "text": text,
-        "time": created_dt.isoformat(),
-    }
-
-    if recipient:
-        targets = [
-            sock
-            for sock, info in active_sockets.items()
-            if info.get("user") in (sender, recipient)
-        ]
-    else:
-        targets = [
-            sock
-            for sock, info in active_sockets.items()
-            if info.get("user")
-        ]
-
-    if targets:
-        await asyncio.gather(*(send_json(sock, packet) for sock in targets), return_exceptions=True)
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    global db_pool
-    db_pool = await create_pool()
-    await create_tables(db_pool)
-    print(f"PYCHAT SERVER LISTENING on http://{HOST}:{PORT}")
-    try:
-        yield
-    finally:
-        if db_pool is not None:
-            await db_pool.close()
-
-
-app = FastAPI(lifespan=lifespan)
-
-
-@app.get("/")
-@app.head("/")
-async def root_health():
-    return PlainTextResponse("OK\n", status_code=200)
-
-
-@app.websocket("/ws")
-async def ws_endpoint(ws: WebSocket):
-    await ws.accept()
-    active_sockets[ws] = {"user": None}
-    try:
-        while True:
-            raw = await ws.receive_text()
+        async for raw_message in websocket:
             try:
-                data = json.loads(raw)
+                packet = json.loads(raw_message)
             except json.JSONDecodeError:
                 continue
 
-            msg_type = (data.get("type") or "").upper()
-            if msg_type == "REGISTER":
-                await handle_register(ws, data)
-            elif msg_type == "LOGIN":
-                await handle_login(ws, data)
-            elif msg_type == "RESUME_SESSION":
-                await handle_resume_session(ws, data)
-            elif msg_type == "LOGOUT":
-                await handle_logout(ws, data)
-            elif msg_type == "MESSAGE":
-                await handle_message(ws, data)
-    except WebSocketDisconnect:
+            packet_type = packet.get("type")
+
+            if packet_type == "MESSAGE":
+                message = packet.get("message", "")
+                if not isinstance(message, str):
+                    continue
+
+                message = message.strip()
+                if not message or len(message) > 1000:
+                    continue
+
+                await save_message(user["id"], message)
+                await broadcast_message({
+                    "type": "MESSAGE",
+                    "username": username,
+                    "message": message
+                })
+
+            elif packet_type == "PING":
+                await send_packet(websocket, {"type": "PONG"})
+
+            elif packet_type == "LEAVE":
+                break
+
+    except ValueError as error:
+        try:
+            await send_packet(websocket, {
+                "type": "ERROR",
+                "message": str(error)
+            })
+        except ConnectionClosed:
+            pass
+
+    except asyncio.TimeoutError:
+        print("Authentication timeout.")
+
+    except ConnectionClosed:
         pass
-    except Exception:
-        pass
+
+    except Exception as error:
+        print("Server error:", str(error))
+        try:
+            await send_packet(websocket, {
+                "type": "ERROR",
+                "message": "Server error. Please try again."
+            })
+        except ConnectionClosed:
+            pass
+
     finally:
-        was_authed = bool(active_sockets.get(ws, {}).get("user"))
-        active_sockets.pop(ws, None)
-        if was_authed:
-            await broadcast_online_users()
+        was_registered = websocket in clients
+        clients.pop(websocket, None)
+
+        if was_registered:
+            if username:
+                print(f"{username} disconnected.")
+                await broadcast_message({
+                    "type": "NOTICE",
+                    "message": f"{username} left PyChat."
+                })
+            await broadcast_users()
+
+
+# =====================================
+# MAIN
+# =====================================
+
+async def main():
+    await init_database()
+    print("PyChat server starting...")
+
+    async with serve(
+        handle_client,
+        HOST,
+        PORT,
+        ping_interval=20,
+        ping_timeout=20,
+        max_size=2**20
+    ):
+        print("PyChat server running on port", PORT)
+        await asyncio.Future()
 
 
 if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run("server:app", host=HOST, port=PORT, log_level="info")
+    asyncio.run(main())
