@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PyChat</title>
-    <link rel="stylesheet" href="client/style.css?v=15" />
-    <script src="client/app.js?v=15" defer></script>
+    <link rel="stylesheet" href="client/style.css?v=16">
+    <script src="client/app.js?v=16" defer></script>
 </head>
 <body>
     <div class="app">
@@ -38,13 +38,13 @@
                 <form id="loginForm" class="auth-form">
                     <div class="form-group">
                         <label for="loginUsername">Username</label>
-                        <input id="loginUsername" type="text" placeholder="Enter username" autocomplete="username" />
+                        <input id="loginUsername" type="text" placeholder="Enter username" autocomplete="username">
                     </div>
 
                     <div class="form-group">
                         <label for="loginPassword">Password</label>
                         <div class="password-wrapper">
-                            <input id="loginPassword" type="password" placeholder="Enter password" autocomplete="current-password" />
+                            <input id="loginPassword" type="password" placeholder="Enter password" autocomplete="current-password">
                             <button type="button" id="toggleLoginPassword" class="password-toggle" aria-label="Show password">Show</button>
                         </div>
                     </div>
@@ -63,20 +63,20 @@
                 <form id="registerForm" class="auth-form hidden">
                     <div class="form-group">
                         <label for="registerUsername">Username</label>
-                        <input id="registerUsername" type="text" placeholder="3-30 letters, numbers or _" autocomplete="username" />
+                        <input id="registerUsername" type="text" placeholder="3-30 letters, numbers or _" autocomplete="username">
                     </div>
 
                     <div class="form-group">
                         <label for="registerPassword">Password</label>
                         <div class="password-wrapper">
-                            <input id="registerPassword" type="password" placeholder="At least 8 characters" autocomplete="new-password" />
+                            <input id="registerPassword" type="password" placeholder="At least 8 characters" autocomplete="new-password">
                             <button type="button" id="toggleRegisterPassword" class="password-toggle" aria-label="Show password">Show</button>
                         </div>
                     </div>
 
                     <div class="form-group">
                         <label for="confirmPassword">Confirm Password</label>
-                        <input id="confirmPassword" type="password" placeholder="Repeat password" autocomplete="new-password" />
+                        <input id="confirmPassword" type="password" placeholder="Repeat password" autocomplete="new-password">
                     </div>
 
                     <p id="registerError" class="error"></p>
@@ -89,7 +89,7 @@
                     </div>
                 </form>
 
-                <div class="login-footer">PyChat • Network Programming Project</div>
+                <div class="login-footer">PyChat &bull; Network Programming Project</div>
             </div>
         </section>
 
@@ -104,8 +104,8 @@
                 </div>
 
                 <div class="search-box">
-                    <span>⌕</span>
-                    <input id="userSearch" type="text" placeholder="Search users..." />
+                    <span>&#8981;</span>
+                    <input id="userSearch" type="text" placeholder="Search users...">
                 </div>
 
                 <div class="online-section">
@@ -117,7 +117,7 @@
                 <div class="profile">
                     <div class="profile-avatar-wrapper">
                         <div id="myAvatar" class="avatar">U</div>
-                        <img id="myAvatarImage" class="profile-avatar-image hidden" alt="Avatar" />
+                        <img id="myAvatarImage" class="profile-avatar-image hidden" alt="Avatar">
                         <span class="profile-online-dot"></span>
                     </div>
 
@@ -126,14 +126,14 @@
                         <small>Active now</small>
                     </div>
 
-                    <button type="button" id="profileMenuButton" class="icon-button" aria-label="Profile menu">⋮</button>
+                    <button type="button" id="profileMenuButton" class="icon-button" aria-label="Profile menu">&#8942;</button>
 
                     <div id="profileMenu" class="profile-menu hidden">
                         <button type="button" id="changeAvatarButton">Change Avatar</button>
                         <button type="button" id="logoutButton">Sign Out</button>
                     </div>
 
-                    <input id="avatarUpload" type="file" accept="image/*" class="hidden" />
+                    <input id="avatarUpload" type="file" accept="image/*" class="hidden">
                 </div>
             </aside>
 
@@ -155,17 +155,17 @@
                 <div id="messages" class="messages"></div>
 
                 <div class="message-area">
-                    <input id="messageInput" type="text" placeholder="Type a message..." />
+                    <input id="messageInput" type="text" placeholder="Type a message...">
                     <button type="button" id="sendButton" class="send-button">
                         <span>Send</span>
-                        <span class="send-icon">➤</span>
+                        <span class="send-icon">&#10148;</span>
                     </button>
                 </div>
             </main>
         </section>
 
         <footer class="footer">
-            PyChat <span>•</span> WebSocket &amp; PostgreSQL
+            PyChat <span>&bull;</span> WebSocket &amp; PostgreSQL
         </footer>
     </div>
 </body>
