@@ -1,20 +1,17 @@
-
 "use strict";
 
 // =====================================
-// PYCHAT CLIENT — SERVER COMPATIBLE
+// PYCHAT CLIENT — WEBSOCKET
 // =====================================
 
-const SERVER_URL = "wss://pychat-8gdk.onrender.com/ws";
+const SERVER_URL = "wss://pychat-8gdk.onrender.com";
 const SESSION_KEY = "pychat_session_token";
 const USER_KEY = "pychat_username";
 
 let socket = null;
 let username = "";
 let joined = false;
-let reconnecting = false;
 let intentionalClose = false;
-let reconnectTimer = null;
 let authTimer = null;
 let pendingAuth = null;
 let selectedRecipient = null;
@@ -76,7 +73,7 @@ const chatSubtitle = $("chatSubtitle");
 // =====================================
 
 function setStatus(online, text) {
-    statusDot?.classList.toggle("online", online);
+    statusDot?.classList.toggle("online", Boolean(online));
     if (connectionStatus) connectionStatus.textContent = text;
 }
 
@@ -111,8 +108,10 @@ function showChat() {
     loginScreen?.classList.add("hidden");
     chatScreen?.classList.remove("hidden");
 
-    if (myUsername) myUsername.textContent = username;
-    if (myAvatar) myAvatar.textContent = username.charAt(0).toUpperCase();
+    if (myUsername) myUsername.textContent = username || "User";
+    if (myAvatar) {
+        myAvatar.textContent = (username || "U").charAt(0).toUpperCase();
+    }
 
     if (chatTitle) chatTitle.textContent = "General Chat";
     if (chatSubtitle) chatSubtitle.textContent = "Welcome to the PyChat community";
@@ -149,8 +148,14 @@ function togglePassword(input, button) {
 
 function connect() {
     return new Promise((resolve, reject) => {
-        if (socket && socket.readyState === WebSocket.OPEN) {
-            socket.close();
+        if (socket) {
+            try {
+                intentionalClose = true;
+                socket.close();
+            } catch {
+                // Ignore close errors
+            }
+            socket = null;
         }
 
         intentionalClose = false;
@@ -175,7 +180,11 @@ function connect() {
 
         authTimer = setTimeout(() => {
             finishError(new Error("Server did not respond. Try again."));
-            ws.close();
+            try {
+                ws.close();
+            } catch {
+                // Ignore
+            }
         }, 15000);
 
         ws.onopen = () => {
@@ -188,7 +197,6 @@ function connect() {
 
         ws.onmessage = (event) => {
             let packet;
-
             try {
                 packet = JSON.parse(event.data);
             } catch {
@@ -211,7 +219,9 @@ function connect() {
                 finishError(new Error("Connection closed. Please try again."));
             }
 
-            if (socket === ws) socket = null;
+            if (socket === ws) {
+                socket = null;
+            }
 
             if (joined && !intentionalClose) {
                 joined = false;
@@ -242,18 +252,22 @@ async function authenticate(type, credentials) {
 }
 
 async function login() {
-    const name = loginUsername.value.trim();
-    const password = loginPassword.value;
+    const name = loginUsername?.value.trim() || "";
+    const password = loginPassword?.value || "";
 
-    loginError.textContent = "";
+    if (loginError) loginError.textContent = "";
 
     if (!name || !password) {
-        loginError.textContent = "Enter your username and password.";
+        if (loginError) loginError.textContent = "Enter your username and password.";
         return;
     }
 
-    loginButton.disabled = true;
-    loginButton.textContent = "Signing in...";
+    username = name;
+
+    if (loginButton) {
+        loginButton.disabled = true;
+        loginButton.textContent = "Signing in...";
+    }
 
     try {
         await authenticate("LOGIN", {
@@ -261,39 +275,49 @@ async function login() {
             password
         });
 
-        loginPassword.value = "";
+        if (loginPassword) loginPassword.value = "";
     } catch (error) {
-        loginError.textContent = error.message;
+        if (loginError) loginError.textContent = error.message;
     } finally {
-        loginButton.disabled = false;
-        loginButton.textContent = "Sign In";
+        if (loginButton) {
+            loginButton.disabled = false;
+            loginButton.textContent = "Sign In";
+        }
     }
 }
 
 async function register() {
-    const name = registerUsername.value.trim();
-    const password = registerPassword.value;
-    const confirmation = confirmPassword.value;
+    const name = registerUsername?.value.trim() || "";
+    const password = registerPassword?.value || "";
+    const confirmation = confirmPassword?.value || "";
 
-    registerError.textContent = "";
+    if (registerError) registerError.textContent = "";
 
     if (!/^[a-zA-Z0-9_]{3,30}$/.test(name)) {
-        registerError.textContent = "Use 3–30 letters, numbers or underscores.";
+        if (registerError) {
+            registerError.textContent = "Use 3–30 letters, numbers or underscores.";
+        }
         return;
     }
 
     if (password.length < 8) {
-        registerError.textContent = "Password must contain at least 8 characters.";
+        if (registerError) {
+            registerError.textContent = "Password must contain at least 8 characters.";
+        }
         return;
     }
 
     if (password !== confirmation) {
-        registerError.textContent = "Passwords do not match.";
+        if (registerError) registerError.textContent = "Passwords do not match.";
         return;
     }
 
-    registerButton.disabled = true;
-    registerButton.textContent = "Creating account...";
+    username = name;
+
+    if (registerButton) {
+        registerButton.disabled = true;
+        registerButton.textContent = "Creating account...";
+    }
 
     try {
         await authenticate("REGISTER", {
@@ -301,24 +325,23 @@ async function register() {
             password
         });
 
-        registerPassword.value = "";
-        confirmPassword.value = "";
+        if (registerPassword) registerPassword.value = "";
+        if (confirmPassword) confirmPassword.value = "";
     } catch (error) {
-        registerError.textContent = error.message;
+        if (registerError) registerError.textContent = error.message;
     } finally {
-        registerButton.disabled = false;
-        registerButton.textContent = "Create Account";
+        if (registerButton) {
+            registerButton.disabled = false;
+            registerButton.textContent = "Create Account";
+        }
     }
 }
 
 async function resumeSession() {
     const token = localStorage.getItem(SESSION_KEY);
-
     if (!token) return;
 
     username = localStorage.getItem(USER_KEY) || "";
-
-    reconnecting = true;
 
     try {
         await authenticate("RESUME_SESSION", { token });
@@ -326,8 +349,6 @@ async function resumeSession() {
         localStorage.removeItem(SESSION_KEY);
         localStorage.removeItem(USER_KEY);
         showLogin();
-    } finally {
-        reconnecting = false;
     }
 }
 
@@ -342,7 +363,6 @@ function handlePacket(packet, onSuccess, onError) {
     switch (packet.type) {
         case "AUTH_OK": {
             username = packet.username || username;
-
             const token = packet.session_token || packet.token;
 
             if (token) {
@@ -358,23 +378,23 @@ function handlePacket(packet, onSuccess, onError) {
 
         case "WELCOME": {
             username = packet.username || username;
+            joined = true;
             showChat();
-            addNotice("Welcome to PyChat!");
+            addNotice(packet.message || "Welcome to PyChat!");
+            onSuccess?.();
             break;
         }
 
         case "HISTORY": {
             messages?.replaceChildren();
 
-            const history = Array.isArray(packet.messages)
-                ? packet.messages
-                : [];
-
+            const history = Array.isArray(packet.messages) ? packet.messages : [];
             history.forEach((item) => {
                 addMessage(
                     item.sender || item.username || "User",
                     item.content || item.message || "",
-                    item.recipient
+                    item.recipient,
+                    item.id
                 );
             });
 
@@ -388,7 +408,8 @@ function handlePacket(packet, onSuccess, onError) {
             addMessage(
                 packet.sender || packet.username || "User",
                 packet.content || packet.message || "",
-                packet.recipient
+                packet.recipient,
+                packet.id
             );
             break;
         }
@@ -471,9 +492,7 @@ function addMessage(sender, content, recipient, id) {
 
     const meta = document.createElement("div");
     meta.className = "message-meta";
-    meta.textContent = recipient
-        ? `${sender} → ${recipient}`
-        : sender;
+    meta.textContent = recipient ? `${sender} -> ${recipient}` : sender;
 
     const bubble = document.createElement("div");
     bubble.className = "message-bubble";
@@ -499,9 +518,14 @@ function addNotice(text) {
 }
 
 function sendMessage() {
-    const content = messageInput.value.trim();
+    const content = messageInput?.value.trim() || "";
 
-    if (!content || !joined) return;
+    if (!content) return;
+
+    if (!joined) {
+        addNotice("Please sign in first.");
+        return;
+    }
 
     if (!socket || socket.readyState !== WebSocket.OPEN) {
         addNotice("Connection is not available.");
@@ -510,12 +534,15 @@ function sendMessage() {
 
     socket.send(JSON.stringify({
         type: "MESSAGE",
+        message: content,
         content,
         recipient: selectedRecipient
     }));
 
-    messageInput.value = "";
-    messageInput.focus();
+    if (messageInput) {
+        messageInput.value = "";
+        messageInput.focus();
+    }
 }
 
 
@@ -529,10 +556,7 @@ function updateUsers(users) {
     userList.replaceChildren();
 
     users.forEach((entry) => {
-        const name = typeof entry === "string"
-            ? entry
-            : entry?.username;
-
+        const name = typeof entry === "string" ? entry : entry?.username;
         if (!name) return;
 
         const li = document.createElement("li");
@@ -562,15 +586,16 @@ function closeConnection() {
     joined = false;
 
     if (socket) {
-        socket.close();
+        try {
+            socket.close();
+        } catch {
+            // Ignore
+        }
         socket = null;
     }
-
-    clearTimeout(reconnectTimer);
 }
 
 function leaveChat() {
-    // Leave this connection, but keep the saved session.
     closeConnection();
     showLogin();
 }
@@ -612,7 +637,6 @@ function logout() {
 
 avatarUpload?.addEventListener("change", () => {
     const file = avatarUpload.files?.[0];
-
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
@@ -626,13 +650,13 @@ avatarUpload?.addEventListener("change", () => {
     }
 
     const reader = new FileReader();
-
     reader.onload = () => {
-        myAvatarImage.src = reader.result;
-        myAvatarImage.classList.remove("hidden");
-        myAvatar.classList.add("hidden");
+        if (myAvatarImage) {
+            myAvatarImage.src = reader.result;
+            myAvatarImage.classList.remove("hidden");
+        }
+        myAvatar?.classList.add("hidden");
     };
-
     reader.readAsDataURL(file);
 });
 
