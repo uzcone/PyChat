@@ -11,6 +11,7 @@ var intentionalClose = false;
 var authTimer = null;
 var pendingAuth = null;
 var selectedRecipient = null;
+var latestOnlineUsers = [];
 
 function byId(id) {
     return document.getElementById(id);
@@ -43,9 +44,13 @@ var toggleRegisterPassword = byId("toggleRegisterPassword");
 var messages = byId("messages");
 var messageInput = byId("messageInput");
 var sendButton = byId("sendButton");
+var plusButton = byId("plusButton");
 
 var userList = byId("userList");
-var userCount = byId("userCount");
+var onlineChips = byId("onlineChips");
+var onlineBadge = byId("onlineBadge");
+var sidebarOnlineCount = byId("sidebarOnlineCount");
+var userSearch = byId("userSearch");
 
 var statusDot = byId("statusDot");
 var connectionStatus = byId("connectionStatus");
@@ -124,12 +129,36 @@ function extractName(value, fallback) {
     return defaultName;
 }
 
+function formatTime(rawTime) {
+    var date = null;
+
+    if (rawTime !== undefined && rawTime !== null && rawTime !== "") {
+        if (typeof rawTime === "number") {
+            date = new Date(rawTime < 1e12 ? rawTime * 1000 : rawTime);
+        } else if (typeof rawTime === "string") {
+            if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(rawTime.trim())) {
+                return rawTime.trim().slice(0, 5);
+            }
+            date = new Date(rawTime);
+        }
+    }
+
+    if (!date || isNaN(date.getTime())) {
+        date = new Date();
+    }
+
+    var hours = String(date.getHours()).padStart(2, "0");
+    var minutes = String(date.getMinutes()).padStart(2, "0");
+    return hours + ":" + minutes;
+}
+
 function parseIncomingItem(item) {
     if (typeof item === "string") {
         return {
             sender: "User",
             body: item,
             recipient: "",
+            time: formatTime(null),
             id: undefined
         };
     }
@@ -139,6 +168,7 @@ function parseIncomingItem(item) {
             sender: "User",
             body: "",
             recipient: "",
+            time: formatTime(null),
             id: undefined
         };
     }
@@ -157,12 +187,21 @@ function parseIncomingItem(item) {
         ""
     );
 
+    var rawTime = pickFirst(
+        item.created_at,
+        item.timestamp,
+        item.time,
+        item.sent_at,
+        null
+    );
+
     var recipientName = item.recipient ? extractName(item.recipient, "") : "";
 
     return {
         sender: senderName,
         body: extractText(rawBody),
         recipient: recipientName,
+        time: formatTime(rawTime),
         id: item.id
     };
 }
@@ -206,6 +245,7 @@ function showChat() {
     if (myAvatar) myAvatar.textContent = displayName.charAt(0).toUpperCase();
     if (chatTitle) chatTitle.textContent = "General Chat";
     if (chatSubtitle) chatSubtitle.textContent = "Welcome to the PyChat community";
+    renderOnlineUsers(latestOnlineUsers);
 }
 
 function showLogin() {
@@ -457,7 +497,7 @@ function handlePacket(packet, onSuccess, onError) {
                 var item = history[i];
                 if (!item) continue;
                 var parsed = parseIncomingItem(item);
-                addMessage(parsed.sender, parsed.body, parsed.recipient, parsed.id);
+                addMessage(parsed.sender, parsed.body, parsed.recipient, parsed.id, parsed.time);
             }
             if (history.length === 0) {
                 showEmptyState();
@@ -467,17 +507,28 @@ function handlePacket(packet, onSuccess, onError) {
 
         case "MESSAGE": {
             var msgParsed = parseIncomingItem(packet);
-            addMessage(msgParsed.sender, msgParsed.body, msgParsed.recipient, msgParsed.id);
+            addMessage(
+                msgParsed.sender,
+                msgParsed.body,
+                msgParsed.recipient,
+                msgParsed.id,
+                msgParsed.time
+            );
             break;
         }
 
         case "ONLINE_USERS":
         case "USERS": {
             var users = Array.isArray(packet.users) ? packet.users : [];
-            updateUsers(users);
-            if (userCount) {
-                var countValue = pickFirst(packet.count, users.length);
-                userCount.textContent = String(countValue);
+            latestOnlineUsers = users;
+            renderOnlineUsers(users);
+
+            var countValue = pickFirst(packet.count, users.length);
+            if (onlineBadge) {
+                onlineBadge.textContent = String(countValue) + " online";
+            }
+            if (sidebarOnlineCount) {
+                sidebarOnlineCount.textContent = String(countValue);
             }
             break;
         }
@@ -532,7 +583,7 @@ function showEmptyState() {
     messages.appendChild(empty);
 }
 
-function addMessage(sender, content, recipient, id) {
+function addMessage(sender, content, recipient, id, time) {
     if (!messages) return;
 
     var emptyEl = messages.querySelector(".empty-state");
@@ -540,6 +591,7 @@ function addMessage(sender, content, recipient, id) {
 
     var senderText = extractName(sender, "User");
     var bodyText = extractText(content);
+    var timeText = formatTime(time);
 
     var message = document.createElement("div");
     message.className = "message" + (senderText === username ? " mine" : "");
@@ -550,7 +602,15 @@ function addMessage(sender, content, recipient, id) {
 
     var meta = document.createElement("div");
     meta.className = "message-meta";
-    meta.textContent = recipient ? (senderText + " -> " + recipient) : senderText;
+
+    var authorSpan = document.createElement("span");
+    authorSpan.textContent = recipient ? (senderText + " -> " + recipient) : senderText;
+
+    var timeSpan = document.createElement("span");
+    timeSpan.className = "message-time";
+    timeSpan.textContent = timeText;
+
+    meta.append(authorSpan, timeSpan);
 
     var bubble = document.createElement("div");
     bubble.className = "message-bubble";
@@ -603,28 +663,59 @@ function sendMessage() {
     }
 }
 
-function updateUsers(users) {
-    if (!userList) return;
-    userList.replaceChildren();
+function renderOnlineUsers(users) {
+    var list = Array.isArray(users) ? users : [];
+    var query = userSearch ? userSearch.value.trim().toLowerCase() : "";
 
-    for (var i = 0; i < users.length; i++) {
-        var name = extractName(users[i], "");
+    var names = [];
+    for (var i = 0; i < list.length; i++) {
+        var name = extractName(list[i], "");
         if (!name) continue;
+        if (query && name.toLowerCase().indexOf(query) === -1) continue;
+        names.push(name);
+    }
 
-        var li = document.createElement("li");
+    if (userList) {
+        userList.replaceChildren();
+        for (var j = 0; j < names.length; j++) {
+            var current = names[j];
+            var li = document.createElement("li");
 
-        var avatar = document.createElement("div");
-        avatar.className = "user-avatar";
-        avatar.textContent = name.charAt(0).toUpperCase();
+            var avatar = document.createElement("div");
+            avatar.className = "user-avatar";
+            avatar.textContent = current.charAt(0).toUpperCase();
 
-        var label = document.createElement("span");
-        label.textContent = name;
+            var label = document.createElement("span");
+            label.textContent = current;
 
-        var dot = document.createElement("span");
-        dot.className = "online-indicator";
+            var dot = document.createElement("span");
+            dot.className = "online-indicator";
 
-        li.append(avatar, label, dot);
-        userList.appendChild(li);
+            li.append(avatar, label, dot);
+            userList.appendChild(li);
+        }
+    }
+
+    if (onlineChips) {
+        onlineChips.replaceChildren();
+        for (var k = 0; k < names.length; k++) {
+            var chipName = names[k];
+            var chip = document.createElement("div");
+            chip.className = "online-chip";
+
+            var chipAvatar = document.createElement("span");
+            chipAvatar.className = "online-chip-avatar";
+            chipAvatar.textContent = chipName.charAt(0).toUpperCase();
+
+            var chipText = document.createElement("span");
+            chipText.textContent = chipName;
+
+            var chipDot = document.createElement("span");
+            chipDot.className = "online-chip-dot";
+
+            chip.append(chipAvatar, chipText, chipDot);
+            onlineChips.appendChild(chip);
+        }
     }
 }
 
@@ -708,6 +799,18 @@ if (changeAvatarButton) {
     changeAvatarButton.addEventListener("click", function () {
         if (profileMenu) profileMenu.classList.add("hidden");
         if (avatarUpload) avatarUpload.click();
+    });
+}
+
+if (userSearch) {
+    userSearch.addEventListener("input", function () {
+        renderOnlineUsers(latestOnlineUsers);
+    });
+}
+
+if (plusButton) {
+    plusButton.addEventListener("click", function () {
+        if (messageInput) messageInput.focus();
     });
 }
 
