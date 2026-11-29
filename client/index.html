@@ -1,172 +1,203 @@
+
 <!DOCTYPE html>
-<html lang="en">
+<html lang="uz">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PyChat</title>
-    <link rel="stylesheet" href="style.css?v=2" />
-    <script src="app.js?v=6" defer></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#16a36a">
+
+  <title>PyChat</title>
+
+  <link rel="stylesheet" href="./style.css?v=10">
 </head>
+
 <body>
-    <div class="app">
-        <header class="header">
-            <div class="brand">
-                <div class="brand-icon">P</div>
-                <div class="brand-text">
-                    <h1>PyChat</h1>
-                    <p>Real-Time WebSocket Chat</p>
-                </div>
-            </div>
+  <div class="app">
 
-            <div class="connection">
-                <span id="statusDot" class="status-dot"></span>
-                <span id="connectionStatus">Offline</span>
-            </div>
-        </header>
+    <!-- HEADER -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-logo">P</div>
+        <div>
+          <h1>PyChat</h1>
+          <p>Simple. Fast. Private.</p>
+        </div>
+      </div>
 
-        <!-- AUTH SCREEN -->
-        <section id="loginScreen" class="login-screen">
-            <div class="login-card">
-                <div class="auth-brand-icon">P</div>
+      <div class="connection-status">
+        <span id="statusDot" class="status-dot"></span>
+        <span id="connectionStatus">Connecting...</span>
+      </div>
+    </header>
 
-                <div class="auth-heading">
-                    <h2 id="authTitle">Welcome back</h2>
-                    <p id="authSubtitle">Sign in to continue to PyChat</p>
-                </div>
+    <!-- AUTH SCREEN -->
+    <main id="loginScreen" class="login-screen">
+      <section class="login-card">
 
-                <!-- LOGIN FORM -->
-                <form id="loginForm" class="auth-form">
-                    <div class="form-group">
-                        <label for="loginUsername">Username</label>
-                        <input id="loginUsername" type="text" placeholder="Enter username" autocomplete="username" />
-                    </div>
+        <div class="login-heading">
+          <div class="login-icon">💬</div>
+          <h2>Welcome to PyChat</h2>
+          <p>Connect and chat with people</p>
+        </div>
 
-                    <div class="form-group">
-                        <label for="loginPassword">Password</label>
-                        <div class="password-wrapper">
-                            <input id="loginPassword" type="password" placeholder="Enter password" autocomplete="current-password" />
-                            <button type="button" id="toggleLoginPassword" class="password-toggle" aria-label="Show password">Show</button>
-                        </div>
-                    </div>
+        <!-- LOGIN FORM -->
+        <form id="loginForm" class="auth-form">
+          <h3>Login</h3>
 
-                    <p id="loginError" class="error"></p>
+          <label for="loginUsername">Username</label>
+          <input
+            id="loginUsername"
+            type="text"
+            placeholder="Enter your username"
+            autocomplete="username"
+            required
+            minlength="3"
+            maxlength="30"
+          >
 
-                    <button type="submit" id="loginButton" class="primary-button">Sign In</button>
+          <label for="loginPassword">Password</label>
+          <input
+            id="loginPassword"
+            type="password"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            required
+          >
 
-                    <div class="auth-switch">
-                        Don't have an account?
-                        <button type="button" id="showRegister">Create account</button>
-                    </div>
-                </form>
+          <p id="loginError" class="error-message"></p>
 
-                <!-- REGISTER FORM -->
-                <form id="registerForm" class="auth-form hidden">
-                    <div class="form-group">
-                        <label for="registerUsername">Username</label>
-                        <input id="registerUsername" type="text" placeholder="3-30 letters, numbers or _" autocomplete="username" />
-                    </div>
+          <button id="loginBtn" type="submit">
+            Login
+          </button>
+        </form>
 
-                    <div class="form-group">
-                        <label for="registerPassword">Password</label>
-                        <div class="password-wrapper">
-                            <input id="registerPassword" type="password" placeholder="At least 8 characters" autocomplete="new-password" />
-                            <button type="button" id="toggleRegisterPassword" class="password-toggle" aria-label="Show password">Show</button>
-                        </div>
-                    </div>
+        <div class="auth-divider">
+          <span>OR</span>
+        </div>
 
-                    <div class="form-group">
-                        <label for="confirmPassword">Confirm Password</label>
-                        <input id="confirmPassword" type="password" placeholder="Repeat password" autocomplete="new-password" />
-                    </div>
+        <!-- REGISTER FORM -->
+        <form id="registerForm" class="auth-form">
+          <h3>Create account</h3>
 
-                    <p id="registerError" class="error"></p>
+          <label for="registerUsername">Username</label>
+          <input
+            id="registerUsername"
+            type="text"
+            placeholder="Choose a username"
+            autocomplete="username"
+            required
+            minlength="3"
+            maxlength="30"
+          >
 
-                    <button type="submit" id="registerButton" class="primary-button">Create Account</button>
+          <label for="registerPassword">Password</label>
+          <input
+            id="registerPassword"
+            type="password"
+            placeholder="Create a password"
+            autocomplete="new-password"
+            required
+            minlength="6"
+          >
 
-                    <div class="auth-switch">
-                        Already have an account?
-                        <button type="button" id="showLogin">Sign in</button>
-                    </div>
-                </form>
+          <p id="registerError" class="error-message"></p>
 
-                <div class="login-footer">PyChat • Network Programming Project</div>
-            </div>
-        </section>
+          <button id="registerBtn" type="submit">
+            Create account
+          </button>
+        </form>
 
-        <!-- CHAT SCREEN -->
-        <section id="chatScreen" class="chat-screen hidden">
-            <aside class="sidebar">
-                <div class="sidebar-header">
-                    <div>
-                        <h2>Chats</h2>
-                        <p><span id="userCount">0</span> online</p>
-                    </div>
-                </div>
+      </section>
+    </main>
 
-                <div class="search-box">
-                    <span>⌕</span>
-                    <input id="userSearch" type="text" placeholder="Search users..." />
-                </div>
+    <!-- CHAT SCREEN -->
+    <main id="chatScreen" class="chat-screen hidden">
 
-                <div class="online-section">
-                    <div class="section-heading">ONLINE USERS</div>
-                    <ul id="userList" class="user-list"></ul>
-                    <ul id="conversationList" class="conversation-list hidden"></ul>
-                </div>
+      <!-- SIDEBAR -->
+      <aside class="sidebar">
 
-                <div class="profile">
-                    <div class="profile-avatar-wrapper">
-                        <div id="myAvatar" class="avatar">U</div>
-                        <img id="myAvatarImage" class="profile-avatar-image hidden" alt="Avatar" />
-                        <span class="profile-online-dot"></span>
-                    </div>
+        <div class="profile-section">
+          <div class="profile-avatar" id="myAvatar">
+            <span id="myAvatarText">U</span>
+          </div>
 
-                    <div class="profile-info">
-                        <strong id="myUsername">User</strong>
-                        <small>Active now</small>
-                    </div>
+          <div class="profile-info">
+            <strong id="myUsername">User</strong>
+            <span>Online</span>
+          </div>
+        </div>
 
-                    <button type="button" id="profileMenuButton" class="icon-button" aria-label="Profile menu">⋮</button>
+        <div class="sidebar-heading">
+          <h3>Online users</h3>
+          <span id="onlineCount">0</span>
+        </div>
 
-                    <div id="profileMenu" class="profile-menu hidden">
-                        <button type="button" id="changeAvatarButton">Change Avatar</button>
-                        <button type="button" id="logoutButton">Sign Out</button>
-                    </div>
+        <div id="onlineUsers" class="online-users">
+          <p class="empty-state">No users online</p>
+        </div>
 
-                    <input id="avatarUpload" type="file" accept="image/*" class="hidden" />
-                </div>
-            </aside>
+        <div id="conversationList" class="conversation-list"></div>
 
-            <main class="chat-main">
-                <div class="chat-heading">
-                    <div class="chat-contact">
-                        <div class="chat-contact-avatar">#</div>
-                        <div>
-                            <h2 id="chatTitle">General Chat</h2>
-                            <p id="chatSubtitle">Welcome to the PyChat community</p>
-                        </div>
-                    </div>
+        <div class="sidebar-actions">
+          <button id="leaveBtn" type="button" class="secondary-btn">
+            Leave chat
+          </button>
 
-                    <div class="chat-actions">
-                        <button type="button" id="leaveButton" class="leave-button">Leave</button>
-                    </div>
-                </div>
+          <button id="logoutBtn" type="button" class="logout-btn">
+            Logout
+          </button>
+        </div>
 
-                <div id="messages" class="messages"></div>
+      </aside>
 
-                <div class="message-area">
-                    <input id="messageInput" type="text" placeholder="Type a message..." />
-                    <button type="button" id="sendButton" class="send-button">
-                        <span>Send</span>
-                        <span class="send-icon">➤</span>
-                    </button>
-                </div>
-            </main>
-        </section>
+      <!-- CHAT MAIN -->
+      <section class="chat-main">
 
-        <footer class="footer">
-            PyChat <span>•</span> WebSocket &amp; PostgreSQL
-        </footer>
-    </div>
+        <div class="chat-topbar">
+          <div>
+            <h2>General Chat</h2>
+            <p>Messages are shared with everyone</p>
+          </div>
+
+          <div class="chat-status">
+            <span class="status-dot online"></span>
+            <span>Live</span>
+          </div>
+        </div>
+
+        <!-- MESSAGES -->
+        <div id="messages" class="messages">
+          <div class="empty-chat">
+            <div class="empty-chat-icon">👋</div>
+            <h3>Welcome to PyChat</h3>
+            <p>Send your first message!</p>
+          </div>
+        </div>
+
+        <!-- MESSAGE INPUT -->
+        <form id="messageForm" class="message-area">
+
+          <input
+            id="messageInput"
+            type="text"
+            placeholder="Write a message..."
+            autocomplete="off"
+            maxlength="2000"
+            required
+          >
+
+          <button id="sendBtn" type="submit" aria-label="Send message">
+            <span>Send</span>
+            <span aria-hidden="true">➤</span>
+          </button>
+
+        </form>
+
+      </section>
+    </main>
+
+  </div>
+
+  <script src="./app.js?v=10" defer></script>
 </body>
 </html>
