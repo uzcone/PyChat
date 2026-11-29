@@ -76,9 +76,19 @@ function extractText(value) {
     if (typeof value === "string") return value;
     if (value == null) return "";
     if (typeof value === "object") {
-        if (typeof value.text === "string") return value.text;
-        if (typeof value.message === "string") return value.message;
-        if (typeof value.content === "string") return value.content;
+        const candidate =
+            value.text ??
+            value.message ??
+            value.content ??
+            value.body ??
+            value.msg ??
+            value.data;
+
+        if (typeof candidate === "string") return candidate;
+        if (candidate != null && typeof candidate === "object") {
+            return extractText(candidate);
+        }
+
         try {
             return JSON.stringify(value);
         } catch {
@@ -93,8 +103,52 @@ function extractName(value, fallback = "User") {
     if (value && typeof value === "object") {
         if (typeof value.username === "string" && value.username.trim()) return value.username;
         if (typeof value.name === "string" && value.name.trim()) return value.name;
+        if (typeof value.sender === "string" && value.sender.trim()) return value.sender;
     }
     return fallback;
+}
+
+function parseIncomingItem(item) {
+    if (typeof item === "string") {
+        return {
+            sender: "User",
+            body: item,
+            recipient: "",
+            id: undefined
+        };
+    }
+
+    if (!item || typeof item !== "object") {
+        return {
+            sender: "User",
+            body: "",
+            recipient: "",
+            id: undefined
+        };
+    }
+
+    const senderName = extractName(
+        item.sender ?? item.username ?? item.user ?? item.from,
+        "User"
+    );
+
+    const rawBody =
+        item.content ??
+        item.message ??
+        item.text ??
+        item.body ??
+        item.msg ??
+        "";
+
+    const bodyText = extractText(rawBody);
+    const recipientName = item.recipient ? extractName(item.recipient, "") : "";
+
+    return {
+        sender: senderName,
+        body: bodyText,
+        recipient: recipientName,
+        id: item.id
+    };
 }
 
 
@@ -227,6 +281,7 @@ function connect() {
 
         ws.onmessage = (event) => {
             let packet;
+
             try {
                 packet = JSON.parse(event.data);
             } catch {
@@ -426,10 +481,8 @@ function handlePacket(packet, onSuccess, onError) {
 
             history.forEach((item) => {
                 if (!item) return;
-                const senderName = extractName(item.sender ?? item.username, "User");
-                const bodyText = extractText(item.content ?? item.message);
-                const recipientName = item.recipient ? extractName(item.recipient, "") : "";
-                addMessage(senderName, bodyText, recipientName, item.id);
+                const parsed = parseIncomingItem(item);
+                addMessage(parsed.sender, parsed.body, parsed.recipient, parsed.id);
             });
 
             if (history.length === 0) {
@@ -439,10 +492,8 @@ function handlePacket(packet, onSuccess, onError) {
         }
 
         case "MESSAGE": {
-            const senderName = extractName(packet.sender ?? packet.username, "User");
-            const bodyText = extractText(packet.content ?? packet.message);
-            const recipientName = packet.recipient ? extractName(packet.recipient, "") : "";
-            addMessage(senderName, bodyText, recipientName, packet.id);
+            const parsed = parseIncomingItem(packet);
+            addMessage(parsed.sender, parsed.body, parsed.recipient, parsed.id);
             break;
         }
 
