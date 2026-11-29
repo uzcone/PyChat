@@ -1,7 +1,7 @@
 "use strict";
 
 // =====================================
-// PYCHAT CLIENT — WEBSOCKET
+// PYCHAT CLIENT — SERVER COMPATIBLE
 // =====================================
 
 const SERVER_URL = "wss://pychat-8gdk.onrender.com";
@@ -66,6 +66,36 @@ const avatarUpload = $("avatarUpload");
 
 const chatTitle = $("chatTitle");
 const chatSubtitle = $("chatSubtitle");
+
+
+// =====================================
+// SAFE TEXT & NAME EXTRACTORS
+// =====================================
+
+function extractText(value) {
+    if (typeof value === "string") return value;
+    if (value == null) return "";
+    if (typeof value === "object") {
+        if (typeof value.text === "string") return value.text;
+        if (typeof value.message === "string") return value.message;
+        if (typeof value.content === "string") return value.content;
+        try {
+            return JSON.stringify(value);
+        } catch {
+            return "";
+        }
+    }
+    return String(value);
+}
+
+function extractName(value, fallback = "User") {
+    if (typeof value === "string" && value.trim()) return value;
+    if (value && typeof value === "object") {
+        if (typeof value.username === "string" && value.username.trim()) return value.username;
+        if (typeof value.name === "string" && value.name.trim()) return value.name;
+    }
+    return fallback;
+}
 
 
 // =====================================
@@ -197,6 +227,7 @@ function connect() {
 
         ws.onmessage = (event) => {
             let packet;
+
             try {
                 packet = JSON.parse(event.data);
             } catch {
@@ -308,7 +339,9 @@ async function register() {
     }
 
     if (password !== confirmation) {
-        if (registerError) registerError.textContent = "Passwords do not match.";
+        if (registerError) {
+            registerError.textContent = "Passwords do not match.";
+        }
         return;
     }
 
@@ -339,6 +372,7 @@ async function register() {
 
 async function resumeSession() {
     const token = localStorage.getItem(SESSION_KEY);
+
     if (!token) return;
 
     username = localStorage.getItem(USER_KEY) || "";
@@ -362,7 +396,8 @@ function handlePacket(packet, onSuccess, onError) {
 
     switch (packet.type) {
         case "AUTH_OK": {
-            username = packet.username || username;
+            username = extractName(packet.username, username);
+
             const token = packet.session_token || packet.token;
 
             if (token) {
@@ -377,10 +412,10 @@ function handlePacket(packet, onSuccess, onError) {
         }
 
         case "WELCOME": {
-            username = packet.username || username;
+            username = extractName(packet.username, username);
             joined = true;
             showChat();
-            addNotice(packet.message || "Welcome to PyChat!");
+            addNotice(extractText(packet.message) || "Welcome to PyChat!");
             onSuccess?.();
             break;
         }
@@ -388,14 +423,16 @@ function handlePacket(packet, onSuccess, onError) {
         case "HISTORY": {
             messages?.replaceChildren();
 
-            const history = Array.isArray(packet.messages) ? packet.messages : [];
+            const history = Array.isArray(packet.messages)
+                ? packet.messages
+                : [];
+
             history.forEach((item) => {
-                addMessage(
-                    item.sender || item.username || "User",
-                    item.content || item.message || "",
-                    item.recipient,
-                    item.id
-                );
+                if (!item) return;
+                const senderName = extractName(item.sender ?? item.username, "User");
+                const bodyText = extractText(item.content ?? item.message);
+                const recipientName = item.recipient ? extractName(item.recipient, "") : "";
+                addMessage(senderName, bodyText, recipientName, item.id);
             });
 
             if (history.length === 0) {
@@ -405,12 +442,10 @@ function handlePacket(packet, onSuccess, onError) {
         }
 
         case "MESSAGE": {
-            addMessage(
-                packet.sender || packet.username || "User",
-                packet.content || packet.message || "",
-                packet.recipient,
-                packet.id
-            );
+            const senderName = extractName(packet.sender ?? packet.username, "User");
+            const bodyText = extractText(packet.content ?? packet.message);
+            const recipientName = packet.recipient ? extractName(packet.recipient, "") : "";
+            addMessage(senderName, bodyText, recipientName, packet.id);
             break;
         }
 
@@ -434,12 +469,12 @@ function handlePacket(packet, onSuccess, onError) {
         }
 
         case "NOTICE":
-            addNotice(packet.message || "");
+            addNotice(extractText(packet.message));
             break;
 
         case "AUTH_ERROR":
         case "ERROR": {
-            const error = new Error(packet.message || "An error occurred.");
+            const error = new Error(extractText(packet.message) || "An error occurred.");
 
             if (!joined) {
                 onError?.(error);
@@ -485,18 +520,23 @@ function addMessage(sender, content, recipient, id) {
 
     messages.querySelector(".empty-state")?.remove();
 
+    const senderText = extractName(sender, "User");
+    const bodyText = extractText(content);
+
     const message = document.createElement("div");
-    message.className = "message" + (sender === username ? " mine" : "");
+    message.className = "message" + (senderText === username ? " mine" : "");
 
     if (id) message.dataset.messageId = String(id);
 
     const meta = document.createElement("div");
     meta.className = "message-meta";
-    meta.textContent = recipient ? `${sender} -> ${recipient}` : sender;
+    meta.textContent = recipient
+        ? `${senderText} -> ${recipient}`
+        : senderText;
 
     const bubble = document.createElement("div");
     bubble.className = "message-bubble";
-    bubble.textContent = content;
+    bubble.textContent = bodyText;
 
     message.append(meta, bubble);
     messages.appendChild(message);
@@ -505,13 +545,14 @@ function addMessage(sender, content, recipient, id) {
 }
 
 function addNotice(text) {
-    if (!messages || !text) return;
+    const cleanText = extractText(text);
+    if (!messages || !cleanText) return;
 
     messages.querySelector(".empty-state")?.remove();
 
     const notice = document.createElement("div");
     notice.className = "notice";
-    notice.textContent = text;
+    notice.textContent = cleanText;
 
     messages.appendChild(notice);
     messages.scrollTop = messages.scrollHeight;
@@ -556,7 +597,7 @@ function updateUsers(users) {
     userList.replaceChildren();
 
     users.forEach((entry) => {
-        const name = typeof entry === "string" ? entry : entry?.username;
+        const name = extractName(entry, "");
         if (!name) return;
 
         const li = document.createElement("li");
@@ -637,6 +678,7 @@ function logout() {
 
 avatarUpload?.addEventListener("change", () => {
     const file = avatarUpload.files?.[0];
+
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
@@ -650,6 +692,7 @@ avatarUpload?.addEventListener("change", () => {
     }
 
     const reader = new FileReader();
+
     reader.onload = () => {
         if (myAvatarImage) {
             myAvatarImage.src = reader.result;
@@ -657,6 +700,7 @@ avatarUpload?.addEventListener("change", () => {
         }
         myAvatar?.classList.add("hidden");
     };
+
     reader.readAsDataURL(file);
 });
 
