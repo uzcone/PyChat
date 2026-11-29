@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PyChat</title>
-    <link rel="stylesheet" href="client/style.css?v=17">
-    <script src="client/app.js?v=18" defer></script>
+    <link rel="stylesheet" href="client/style.css?v=21">
+    <script src="client/app.js?v=21" defer></script>
 </head>
 <body>
     <div class="app">
@@ -14,7 +14,7 @@
                 <div class="brand-icon">P</div>
                 <div class="brand-text">
                     <h1>PyChat</h1>
-                    <p>Real-Time WebSocket Chat</p>
+                    <p>Connect. Chat. Share.</p>
                 </div>
             </div>
 
@@ -99,7 +99,7 @@
                 <div class="sidebar-header">
                     <div>
                         <h2>Chats</h2>
-                        <p><span id="userCount">0</span> online</p>
+                        <p><span id="sidebarOnlineCount">0</span> online</p>
                     </div>
                 </div>
 
@@ -140,7 +140,7 @@
             <main class="chat-main">
                 <div class="chat-heading">
                     <div class="chat-contact">
-                        <div class="chat-contact-avatar">#</div>
+                        <div class="chat-contact-avatar">P</div>
                         <div>
                             <h2 id="chatTitle">General Chat</h2>
                             <p id="chatSubtitle">Welcome to the PyChat community</p>
@@ -152,10 +152,22 @@
                     </div>
                 </div>
 
+                <div class="online-bar">
+                    <div class="online-bar-top">
+                        <span class="online-now-label">
+                            <span class="online-bar-dot"></span>
+                            Online now
+                        </span>
+                        <span id="onlineBadge" class="online-badge">0 online</span>
+                    </div>
+                    <div id="onlineChips" class="online-chips"></div>
+                </div>
+
                 <div id="messages" class="messages"></div>
 
                 <div class="message-area">
-                    <input id="messageInput" type="text" placeholder="Type a message...">
+                    <button type="button" id="plusButton" class="plus-button" aria-label="More options">+</button>
+                    <input id="messageInput" type="text" placeholder="Write a message...">
                     <button type="button" id="sendButton" class="send-button">
                         <span>Send</span>
                         <span class="send-icon">&#10148;</span>
@@ -165,7 +177,7 @@
         </section>
 
         <footer class="footer">
-            PyChat <span>&bull;</span> WebSocket &amp; PostgreSQL
+            PyChat &copy; 2026 <span>&bull;</span> Real-time chat
         </footer>
     </div>
 </body>
