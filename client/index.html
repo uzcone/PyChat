@@ -3,175 +3,173 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PyChat — Real-time Messaging</title>
+  <title>PyChat</title>
   <style>
-    :root {
-      --bg: #f4f6f4;
-      --surface: #ffffff;
-      --surface-soft: #eef2ef;
-      --ink: #142018;
-      --muted: #5b6960;
-      --accent: #193824;
-      --accent-hover: #12291a;
-      --accent-soft: #e3eee7;
-      --danger: #b42318;
-      --border: #dce3de;
-      --radius: 16px;
-    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--ink);
+      background: #f4f6f4;
+      color: #142018;
       min-height: 100dvh;
       display: flex;
       flex-direction: column;
     }
     .topbar {
-      background: var(--accent);
+      background: #193824;
       color: #fff;
       padding: 12px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand-badge {
-      width: 34px; height: 34px; border-radius: 10px;
-      background: rgba(255,255,255,0.16);
-      display: grid; place-items: center; font-weight: 700;
-    }
-    .brand-title { font-weight: 700; font-size: 16px; line-height: 1.2; }
-    .brand-sub { font-size: 12px; opacity: 0.8; }
     .status-pill {
-      display: inline-flex; align-items: center; gap: 7px;
-      background: rgba(255,255,255,0.14);
-      padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: rgba(255, 255, 255, 0.14);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
     }
     .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
     .status-pill.connected .status-dot { background: #34d399; }
     .status-pill.disconnected .status-dot { background: #f87171; }
 
-    .auth-wrap {
-      flex: 1; display: grid; place-items: center; padding: 20px;
-    }
+    .auth-wrap { flex: 1; display: grid; place-items: center; padding: 20px; }
     .auth-card {
-      width: 100%; max-width: 400px; background: var(--surface);
-      border: 1px solid var(--border); border-radius: 22px; padding: 26px;
-      box-shadow: 0 12px 32px rgba(20, 32, 24, 0.06);
+      width: 100%;
+      max-width: 390px;
+      background: #fff;
+      border: 1px solid #dce3de;
+      border-radius: 18px;
+      padding: 24px;
     }
-    .auth-logo {
-      width: 42px; height: 42px; border-radius: 12px;
-      background: var(--accent-soft); color: var(--accent);
-      display: grid; place-items: center; font-weight: 800; font-size: 18px;
-      margin-bottom: 14px;
-    }
-    .auth-title { font-size: 24px; font-weight: 800; margin-bottom: 6px; }
-    .auth-sub { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
-    .field { margin-bottom: 14px; }
-    .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-    .input-box { position: relative; display: flex; align-items: center; }
+    .auth-card h1 { font-size: 22px; margin-bottom: 6px; }
+    .auth-card p { font-size: 14px; color: #5b6960; margin-bottom: 18px; }
+    .field { margin-bottom: 13px; }
+    .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
     .field input {
-      width: 100%; padding: 12px 14px; border-radius: 12px;
-      border: 1px solid var(--border); font-size: 15px; outline: none;
-      background: #fafbfa;
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid #dce3de;
+      font-size: 15px;
     }
-    .field input:focus { border-color: var(--accent); background: #fff; }
-    .toggle-pw {
-      position: absolute; right: 12px; background: none; border: none;
-      color: var(--muted); font-weight: 600; font-size: 13px; cursor: pointer;
-    }
-    .error-msg {
-      color: var(--danger); font-size: 13px; font-weight: 600;
-      min-height: 18px; margin-bottom: 12px; text-align: center;
-    }
+    .error-msg { color: #b42318; font-size: 13px; min-height: 18px; margin-bottom: 10px; }
     .btn-primary {
-      width: 100%; padding: 13px; border: none; border-radius: 12px;
-      background: var(--accent); color: #fff; font-size: 15px; font-weight: 700;
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      background: #193824;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
       cursor: pointer;
     }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .switch-row {
-      margin-top: 16px; text-align: center; font-size: 13px; color: var(--muted);
-    }
+    .switch-row { margin-top: 14px; text-align: center; font-size: 13px; color: #5b6960; }
     .link-btn {
-      background: none; border: none; color: var(--accent);
-      font-weight: 700; cursor: pointer; text-decoration: underline;
+      background: none;
+      border: none;
+      color: #193824;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: underline;
     }
 
     .chat-wrap {
-      flex: 1; display: none; max-width: 1080px; width: 100%;
-      margin: 0 auto; padding: 14px; gap: 14px;
+      flex: 1;
+      display: none;
+      max-width: 1020px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 14px;
+      gap: 14px;
     }
-    .chat-wrap.active { display: grid; grid-template-columns: 260px 1fr; }
+    .chat-wrap.active { display: grid; grid-template-columns: 240px 1fr; }
     @media (max-width: 760px) {
       .chat-wrap.active { grid-template-columns: 1fr; }
     }
-    .sidebar {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 14px; display: flex;
-      flex-direction: column; gap: 12px;
+    .sidebar, .main-chat {
+      background: #fff;
+      border: 1px solid #dce3de;
+      border-radius: 16px;
     }
+    .sidebar { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
     .me-box {
-      display: flex; align-items: center; justify-content: space-between;
-      padding-bottom: 10px; border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #dce3de;
     }
     .btn-small {
-      padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--surface-soft); cursor: pointer; font-size: 12px; font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid #dce3de;
+      background: #eef2ef;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
     }
     .room-btn, .user-btn {
-      width: 100%; text-align: left; padding: 9px 11px; border-radius: 10px;
-      border: none; background: transparent; cursor: pointer; font-size: 14px;
-      display: flex; align-items: center; justify-content: space-between;
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      cursor: pointer;
+      font-size: 14px;
     }
     .room-btn.active, .user-btn.active {
-      background: var(--accent-soft); color: var(--accent); font-weight: 700;
+      background: #e3eee7;
+      color: #193824;
+      font-weight: 700;
     }
-    .main-chat {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); display: flex; flex-direction: column;
-      min-height: 75dvh; overflow: hidden;
-    }
-    .chat-header {
-      padding: 12px 16px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
-    }
+    .main-chat { display: flex; flex-direction: column; min-height: 75dvh; overflow: hidden; }
+    .chat-header { padding: 12px 16px; border-bottom: 1px solid #dce3de; font-weight: 700; }
     .messages {
-      flex: 1; padding: 16px; overflow-y: auto; display: flex;
-      flex-direction: column; gap: 10px;
+      flex: 1;
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
     }
     .msg {
-      max-width: 78%; padding: 10px 13px; border-radius: 14px;
-      background: var(--surface-soft); align-self: flex-start;
+      max-width: 78%;
+      padding: 9px 13px;
+      border-radius: 13px;
+      background: #eef2ef;
+      align-self: flex-start;
     }
-    .msg.mine { background: var(--accent); color: #fff; align-self: flex-end; }
-    .msg-meta { font-size: 11px; opacity: 0.72; margin-bottom: 4px; }
+    .msg.mine { background: #193824; color: #fff; align-self: flex-end; }
+    .msg-meta { font-size: 11px; opacity: 0.72; margin-bottom: 3px; }
     .msg-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; }
-    .composer {
-      padding: 12px; border-top: 1px solid var(--border);
-      display: flex; gap: 8px;
-    }
+    .composer { padding: 12px; border-top: 1px solid #dce3de; display: flex; gap: 8px; }
     .composer input {
-      flex: 1; padding: 11px 14px; border-radius: 12px;
-      border: 1px solid var(--border); font-size: 14px;
+      flex: 1;
+      padding: 10px 13px;
+      border-radius: 10px;
+      border: 1px solid #dce3de;
+      font-size: 14px;
     }
     .btn-send {
-      padding: 11px 18px; border-radius: 12px; border: none;
-      background: var(--accent); color: #fff; font-weight: 700; cursor: pointer;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 10px;
+      background: #193824;
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
     }
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <div class="brand-badge">P</div>
-      <div>
-        <div class="brand-title">PyChat</div>
-        <div class="brand-sub">Real-time Messaging</div>
-      </div>
-    </div>
+    <strong>PyChat</strong>
     <div id="statusPill" class="status-pill">
       <span class="status-dot"></span>
       <span id="statusText">Connecting...</span>
@@ -180,30 +178,25 @@
 
   <main id="authView" class="auth-wrap">
     <form id="authForm" class="auth-card" novalidate>
-      <div class="auth-logo">P</div>
-      <h1 id="authTitle" class="auth-title">Welcome back</h1>
-      <p id="authSub" class="auth-sub">Sign in to continue to PyChat</p>
+      <h1 id="authTitle">Welcome back</h1>
+      <p id="authSub">Sign in to continue to PyChat</p>
 
       <div class="field">
         <label for="usernameInput">Username</label>
-        <input id="usernameInput" type="text" autocomplete="username" placeholder="masalan: uzcone" />
+        <input id="usernameInput" type="text" autocomplete="username" />
       </div>
 
       <div class="field">
         <label for="passwordInput">Password</label>
-        <div class="input-box">
-          <input id="passwordInput" type="password" autocomplete="current-password" placeholder="Kamida 8 belgi" />
-          <button type="button" id="togglePwBtn" class="toggle-pw">Show</button>
-        </div>
+        <input id="passwordInput" type="password" autocomplete="current-password" />
       </div>
 
       <div id="confirmField" class="field" style="display: none;">
         <label for="confirmPasswordInput">Confirm Password</label>
-        <input id="confirmPasswordInput" type="password" autocomplete="new-password" placeholder="Parolni qayta kiriting" />
+        <input id="confirmPasswordInput" type="password" autocomplete="new-password" />
       </div>
 
       <div id="authError" class="error-msg"></div>
-
       <button id="submitAuthBtn" type="submit" class="btn-primary">Sign In</button>
 
       <div class="switch-row">
@@ -216,27 +209,20 @@
   <section id="chatView" class="chat-wrap">
     <aside class="sidebar">
       <div class="me-box">
-        <div>
-          <strong id="meName"></strong>
-          <div style="font-size:12px;color:#16a34a;">Online</div>
-        </div>
+        <strong id="meName"></strong>
         <button id="logoutBtn" type="button" class="btn-small">Logout</button>
       </div>
       <div>
-        <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">CHANNELS</div>
         <button id="generalBtn" type="button" class="room-btn active">General Chat</button>
       </div>
       <div>
-        <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">ONLINE USERS</div>
+        <div style="font-size:12px;font-weight:700;color:#5b6960;margin-bottom:6px;">ONLINE USERS</div>
         <div id="onlineUsersList"></div>
       </div>
     </aside>
 
     <div class="main-chat">
-      <div class="chat-header">
-        <strong id="chatTargetTitle">General Chat</strong>
-        <span id="chatTargetSub" style="font-size:12px;color:var(--muted);">Public channel</span>
-      </div>
+      <div id="chatTargetTitle" class="chat-header">General Chat</div>
       <div id="messagesBox" class="messages"></div>
       <form id="messageForm" class="composer">
         <input id="messageInput" type="text" placeholder="Xabar yozing..." autocomplete="off" />
@@ -245,6 +231,6 @@
     </div>
   </section>
 
-  <script src="./app.js?v=4"></script>
+  <script src="app.js"></script>
 </body>
 </html>
