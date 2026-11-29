@@ -63,7 +63,8 @@ async def send_json(ws: WebSocket, payload: dict[str, Any]) -> bool:
     try:
         await ws.send_text(json.dumps(payload, ensure_ascii=False))
         return True
-    except Exception:
+    except Exception as exc:
+        print("SEND ERROR:", repr(exc))
         return False
 
 
@@ -419,8 +420,8 @@ async def _run_ws(ws: WebSocket) -> None:
                 await send_json(ws, {"type": "PONG"})
     except WebSocketDisconnect:
         pass
-    except Exception:
-        pass
+    except Exception as exc:
+        print("WS ERROR:", repr(exc))
     finally:
         was_authed = bool(active_sockets.get(ws, {}).get("user"))
         active_sockets.pop(ws, None)
@@ -436,9 +437,3 @@ async def ws_endpoint(ws: WebSocket):
 @app.websocket("/")
 async def ws_root_endpoint(ws: WebSocket):
     await _run_ws(ws)
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run("server:app", host=HOST, port=PORT, log_level="info")
