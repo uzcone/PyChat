@@ -1,2 +1,7 @@
+
 websockets>=13.0
 asyncpg>=0.29.0
+fastapi
+uvicorn[standard]
+bcrypt
+
