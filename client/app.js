@@ -1,111 +1,127 @@
 "use strict";
 
-// =====================================
-// PYCHAT CLIENT — SERVER COMPATIBLE
-// =====================================
+var SERVER_URL = "wss://pychat-8gdk.onrender.com";
+var SESSION_KEY = "pychat_session_token";
+var USER_KEY = "pychat_username";
 
-const SERVER_URL = "wss://pychat-8gdk.onrender.com";
-const SESSION_KEY = "pychat_session_token";
-const USER_KEY = "pychat_username";
+var socket = null;
+var username = "";
+var joined = false;
+var intentionalClose = false;
+var authTimer = null;
+var pendingAuth = null;
+var selectedRecipient = null;
 
-let socket = null;
-let username = "";
-let joined = false;
-let intentionalClose = false;
-let authTimer = null;
-let pendingAuth = null;
-let selectedRecipient = null;
+function byId(id) {
+    return document.getElementById(id);
+}
 
-const $ = (id) => document.getElementById(id);
+var loginScreen = byId("loginScreen");
+var chatScreen = byId("chatScreen");
+var loginForm = byId("loginForm");
+var registerForm = byId("registerForm");
 
-const loginScreen = $("loginScreen");
-const chatScreen = $("chatScreen");
-const loginForm = $("loginForm");
-const registerForm = $("registerForm");
+var loginUsername = byId("loginUsername");
+var loginPassword = byId("loginPassword");
+var registerUsername = byId("registerUsername");
+var registerPassword = byId("registerPassword");
+var confirmPassword = byId("confirmPassword");
 
-const loginUsername = $("loginUsername");
-const loginPassword = $("loginPassword");
-const registerUsername = $("registerUsername");
-const registerPassword = $("registerPassword");
-const confirmPassword = $("confirmPassword");
+var loginButton = byId("loginButton");
+var registerButton = byId("registerButton");
+var loginError = byId("loginError");
+var registerError = byId("registerError");
 
-const loginButton = $("loginButton");
-const registerButton = $("registerButton");
-const loginError = $("loginError");
-const registerError = $("registerError");
+var showRegister = byId("showRegister");
+var showLoginButton = byId("showLogin");
+var authTitle = byId("authTitle");
+var authSubtitle = byId("authSubtitle");
 
-const showRegister = $("showRegister");
-const showLoginButton = $("showLogin");
-const authTitle = $("authTitle");
-const authSubtitle = $("authSubtitle");
+var toggleLoginPassword = byId("toggleLoginPassword");
+var toggleRegisterPassword = byId("toggleRegisterPassword");
 
-const toggleLoginPassword = $("toggleLoginPassword");
-const toggleRegisterPassword = $("toggleRegisterPassword");
+var messages = byId("messages");
+var messageInput = byId("messageInput");
+var sendButton = byId("sendButton");
 
-const messages = $("messages");
-const messageInput = $("messageInput");
-const sendButton = $("sendButton");
+var userList = byId("userList");
+var userCount = byId("userCount");
 
-const userList = $("userList");
-const userCount = $("userCount");
+var statusDot = byId("statusDot");
+var connectionStatus = byId("connectionStatus");
 
-const statusDot = $("statusDot");
-const connectionStatus = $("connectionStatus");
+var myUsername = byId("myUsername");
+var myAvatar = byId("myAvatar");
+var myAvatarImage = byId("myAvatarImage");
 
-const myUsername = $("myUsername");
-const myAvatar = $("myAvatar");
-const myAvatarImage = $("myAvatarImage");
+var leaveButton = byId("leaveButton");
+var logoutButton = byId("logoutButton");
 
-const leaveButton = $("leaveButton");
-const logoutButton = $("logoutButton");
+var profileMenuButton = byId("profileMenuButton");
+var profileMenu = byId("profileMenu");
+var changeAvatarButton = byId("changeAvatarButton");
+var avatarUpload = byId("avatarUpload");
 
-const profileMenuButton = $("profileMenuButton");
-const profileMenu = $("profileMenu");
-const changeAvatarButton = $("changeAvatarButton");
-const avatarUpload = $("avatarUpload");
+var chatTitle = byId("chatTitle");
+var chatSubtitle = byId("chatSubtitle");
 
-const chatTitle = $("chatTitle");
-const chatSubtitle = $("chatSubtitle");
-
-
-// =====================================
-// SAFE TEXT & NAME EXTRACTORS
-// =====================================
+function pickFirst() {
+    for (var i = 0; i < arguments.length; i++) {
+        if (arguments[i] !== undefined && arguments[i] !== null) {
+            return arguments[i];
+        }
+    }
+    return null;
+}
 
 function extractText(value) {
-    if (typeof value === "string") return value;
-    if (value == null) return "";
+    if (typeof value === "string") {
+        return value;
+    }
+    if (value === undefined || value === null) {
+        return "";
+    }
     if (typeof value === "object") {
-        const candidate =
-            value.text ??
-            value.message ??
-            value.content ??
-            value.body ??
-            value.msg ??
-            value.data;
-
-        if (typeof candidate === "string") return candidate;
-        if (candidate != null && typeof candidate === "object") {
+        var candidate = pickFirst(
+            value.text,
+            value.message,
+            value.content,
+            value.body,
+            value.msg,
+            value.data
+        );
+        if (typeof candidate === "string") {
+            return candidate;
+        }
+        if (candidate && typeof candidate === "object") {
             return extractText(candidate);
         }
-
         try {
             return JSON.stringify(value);
-        } catch {
+        } catch (err) {
             return "";
         }
     }
     return String(value);
 }
 
-function extractName(value, fallback = "User") {
-    if (typeof value === "string" && value.trim()) return value;
-    if (value && typeof value === "object") {
-        if (typeof value.username === "string" && value.username.trim()) return value.username;
-        if (typeof value.name === "string" && value.name.trim()) return value.name;
-        if (typeof value.sender === "string" && value.sender.trim()) return value.sender;
+function extractName(value, fallback) {
+    var defaultName = fallback || "User";
+    if (typeof value === "string" && value.trim()) {
+        return value.trim();
     }
-    return fallback;
+    if (value && typeof value === "object") {
+        if (typeof value.username === "string" && value.username.trim()) {
+            return value.username.trim();
+        }
+        if (typeof value.name === "string" && value.name.trim()) {
+            return value.name.trim();
+        }
+        if (typeof value.sender === "string" && value.sender.trim()) {
+            return value.sender.trim();
+        }
+    }
+    return defaultName;
 }
 
 function parseIncomingItem(item) {
@@ -127,125 +143,100 @@ function parseIncomingItem(item) {
         };
     }
 
-    const senderName = extractName(
-        item.sender ?? item.username ?? item.user ?? item.from,
+    var senderName = extractName(
+        pickFirst(item.sender, item.username, item.user, item.from),
         "User"
     );
 
-    const rawBody =
-        item.content ??
-        item.message ??
-        item.text ??
-        item.body ??
-        item.msg ??
-        "";
+    var rawBody = pickFirst(
+        item.content,
+        item.message,
+        item.text,
+        item.body,
+        item.msg,
+        ""
+    );
 
-    const bodyText = extractText(rawBody);
-    const recipientName = item.recipient ? extractName(item.recipient, "") : "";
+    var recipientName = item.recipient ? extractName(item.recipient, "") : "";
 
     return {
         sender: senderName,
-        body: bodyText,
+        body: extractText(rawBody),
         recipient: recipientName,
         id: item.id
     };
 }
 
-
-// =====================================
-// STATUS
-// =====================================
-
 function setStatus(online, text) {
-    statusDot?.classList.toggle("online", Boolean(online));
-    if (connectionStatus) connectionStatus.textContent = text;
+    if (statusDot) {
+        if (online) {
+            statusDot.classList.add("online");
+        } else {
+            statusDot.classList.remove("online");
+        }
+    }
+    if (connectionStatus) {
+        connectionStatus.textContent = text;
+    }
 }
 
-
-// =====================================
-// AUTH SCREEN
-// =====================================
-
 function showLoginForm() {
-    loginForm?.classList.remove("hidden");
-    registerForm?.classList.add("hidden");
-
+    if (loginForm) loginForm.classList.remove("hidden");
+    if (registerForm) registerForm.classList.add("hidden");
     if (authTitle) authTitle.textContent = "Welcome back";
     if (authSubtitle) authSubtitle.textContent = "Sign in to continue to PyChat";
-
     if (loginError) loginError.textContent = "";
     if (registerError) registerError.textContent = "";
 }
 
 function showRegisterForm() {
-    loginForm?.classList.add("hidden");
-    registerForm?.classList.remove("hidden");
-
+    if (loginForm) loginForm.classList.add("hidden");
+    if (registerForm) registerForm.classList.remove("hidden");
     if (authTitle) authTitle.textContent = "Create account";
     if (authSubtitle) authSubtitle.textContent = "Join the PyChat community";
-
     if (loginError) loginError.textContent = "";
     if (registerError) registerError.textContent = "";
 }
 
 function showChat() {
-    loginScreen?.classList.add("hidden");
-    chatScreen?.classList.remove("hidden");
-
-    if (myUsername) myUsername.textContent = username || "User";
-    if (myAvatar) {
-        myAvatar.textContent = (username || "U").charAt(0).toUpperCase();
-    }
-
+    if (loginScreen) loginScreen.classList.add("hidden");
+    if (chatScreen) chatScreen.classList.remove("hidden");
+    var displayName = username || "User";
+    if (myUsername) myUsername.textContent = displayName;
+    if (myAvatar) myAvatar.textContent = displayName.charAt(0).toUpperCase();
     if (chatTitle) chatTitle.textContent = "General Chat";
     if (chatSubtitle) chatSubtitle.textContent = "Welcome to the PyChat community";
 }
 
 function showLogin() {
     joined = false;
-    loginScreen?.classList.remove("hidden");
-    chatScreen?.classList.add("hidden");
+    if (loginScreen) loginScreen.classList.remove("hidden");
+    if (chatScreen) chatScreen.classList.add("hidden");
     setStatus(false, "Offline");
 }
 
-
-// =====================================
-// PASSWORD VISIBILITY
-// =====================================
-
 function togglePassword(input, button) {
     if (!input || !button) return;
-
-    const visible = input.type === "password";
+    var visible = input.type === "password";
     input.type = visible ? "text" : "password";
     button.textContent = visible ? "Hide" : "Show";
-    button.setAttribute(
-        "aria-label",
-        visible ? "Hide password" : "Show password"
-    );
+    button.setAttribute("aria-label", visible ? "Hide password" : "Show password");
 }
 
-
-// =====================================
-// WEBSOCKET CONNECTION
-// =====================================
-
 function connect() {
-    return new Promise((resolve, reject) => {
+    return new Promise(function (resolve, reject) {
         if (socket) {
             try {
                 intentionalClose = true;
                 socket.close();
-            } catch {
-                // Ignore close errors
-            }
+            } catch (err) {}
             socket = null;
         }
 
         intentionalClose = false;
-        let settled = false;
+        var settled = false;
 
-        const ws = new WebSocket(SERVER_URL);
+        var ws = new WebSocket(SERVER_URL);
         socket = ws;
 
         function finishError(error) {
@@ -262,41 +253,36 @@ function connect() {
             resolve(true);
         }
 
-        authTimer = setTimeout(() => {
+        authTimer = setTimeout(function () {
             finishError(new Error("Server did not respond. Try again."));
             try {
                 ws.close();
-            } catch {
-                // Ignore
-            }
+            } catch (err) {}
         }, 15000);
 
-        ws.onopen = () => {
+        ws.onopen = function () {
             setStatus(true, "Connected");
-
             if (pendingAuth) {
                 ws.send(JSON.stringify(pendingAuth));
             }
         };
 
-        ws.onmessage = (event) => {
-            let packet;
-
+        ws.onmessage = function (event) {
+            var packet;
             try {
                 packet = JSON.parse(event.data);
-            } catch {
+            } catch (err) {
                 return;
             }
-
             handlePacket(packet, finishSuccess, finishError);
         };
 
-        ws.onerror = () => {
+        ws.onerror = function () {
             setStatus(false, "Connection error");
             finishError(new Error("Cannot connect to PyChat server."));
         };
 
-        ws.onclose = () => {
+        ws.onclose = function () {
             clearTimeout(authTimer);
             setStatus(false, "Offline");
 
@@ -311,34 +297,31 @@ function connect() {
             if (joined && !intentionalClose) {
                 joined = false;
                 showLogin();
-                addLoginError("Connection lost. Please sign in again.");
+                if (loginError) {
+                    loginError.textContent = "Connection lost. Please sign in again.";
+                }
             }
         };
     });
 }
 
-function addLoginError(text) {
-    if (loginError) loginError.textContent = text;
-}
-
-
-// =====================================
-// LOGIN / REGISTER / RESUME
-// =====================================
-
-async function authenticate(type, credentials) {
-    pendingAuth = { type, ...credentials };
-
-    try {
-        await connect();
-    } finally {
-        pendingAuth = null;
+function authenticate(type, credentials) {
+    var payload = { type: type };
+    for (var key in credentials) {
+        if (Object.prototype.hasOwnProperty.call(credentials, key)) {
+            payload[key] = credentials[key];
+        }
     }
+    pendingAuth = payload;
+
+    return connect().finally(function () {
+        pendingAuth = null;
+    });
 }
 
-async function login() {
-    const name = loginUsername?.value.trim() || "";
-    const password = loginPassword?.value || "";
+function login() {
+    var name = loginUsername ? loginUsername.value.trim() : "";
+    var password = loginPassword ? loginPassword.value : "";
 
     if (loginError) loginError.textContent = "";
 
@@ -354,33 +337,34 @@ async function login() {
         loginButton.textContent = "Signing in...";
     }
 
-    try {
-        await authenticate("LOGIN", {
-            username: name,
-            password
+    authenticate("LOGIN", {
+        username: name,
+        password: password
+    })
+        .then(function () {
+            if (loginPassword) loginPassword.value = "";
+        })
+        .catch(function (error) {
+            if (loginError) loginError.textContent = error.message;
+        })
+        .finally(function () {
+            if (loginButton) {
+                loginButton.disabled = false;
+                loginButton.textContent = "Sign In";
+            }
         });
-
-        if (loginPassword) loginPassword.value = "";
-    } catch (error) {
-        if (loginError) loginError.textContent = error.message;
-    } finally {
-        if (loginButton) {
-            loginButton.disabled = false;
-            loginButton.textContent = "Sign In";
-        }
-    }
 }
 
-async function register() {
-    const name = registerUsername?.value.trim() || "";
-    const password = registerPassword?.value || "";
-    const confirmation = confirmPassword?.value || "";
+function register() {
+    var name = registerUsername ? registerUsername.value.trim() : "";
+    var password = registerPassword ? registerPassword.value : "";
+    var confirmation = confirmPassword ? confirmPassword.value : "";
 
     if (registerError) registerError.textContent = "";
 
     if (!/^[a-zA-Z0-9_]{3,30}$/.test(name)) {
         if (registerError) {
-            registerError.textContent = "Use 3–30 letters, numbers or underscores.";
+            registerError.textContent = "Use 3-30 letters, numbers or underscores.";
         }
         return;
     }
@@ -406,43 +390,37 @@ async function register() {
         registerButton.textContent = "Creating account...";
     }
 
-    try {
-        await authenticate("REGISTER", {
-            username: name,
-            password
+    authenticate("REGISTER", {
+        username: name,
+        password: password
+    })
+        .then(function () {
+            if (registerPassword) registerPassword.value = "";
+            if (confirmPassword) confirmPassword.value = "";
+        })
+        .catch(function (error) {
+            if (registerError) registerError.textContent = error.message;
+        })
+        .finally(function () {
+            if (registerButton) {
+                registerButton.disabled = false;
+                registerButton.textContent = "Create Account";
+            }
         });
-
-        if (registerPassword) registerPassword.value = "";
-        if (confirmPassword) confirmPassword.value = "";
-    } catch (error) {
-        if (registerError) registerError.textContent = error.message;
-    } finally {
-        if (registerButton) {
-            registerButton.disabled = false;
-            registerButton.textContent = "Create Account";
-        }
-    }
 }
 
-async function resumeSession() {
-    const token = localStorage.getItem(SESSION_KEY);
+function resumeSession() {
+    var token = localStorage.getItem(SESSION_KEY);
     if (!token) return;
 
     username = localStorage.getItem(USER_KEY) || "";
 
-    try {
-        await authenticate("RESUME_SESSION", { token });
-    } catch {
+    authenticate("RESUME_SESSION", { token: token }).catch(function () {
         localStorage.removeItem(SESSION_KEY);
         localStorage.removeItem(USER_KEY);
         showLogin();
-    }
+    });
 }
-
-
-// =====================================
-// SERVER PACKETS
-// =====================================
 
 function handlePacket(packet, onSuccess, onError) {
     if (!packet || !packet.type) return;
@@ -450,16 +428,14 @@ function handlePacket(packet, onSuccess, onError) {
     switch (packet.type) {
         case "AUTH_OK": {
             username = extractName(packet.username, username);
-            const token = packet.session_token || packet.token;
-
+            var token = packet.session_token || packet.token;
             if (token) {
                 localStorage.setItem(SESSION_KEY, token);
                 localStorage.setItem(USER_KEY, username);
             }
-
             joined = true;
             showChat();
-            onSuccess?.();
+            if (onSuccess) onSuccess();
             break;
         }
 
@@ -468,23 +444,21 @@ function handlePacket(packet, onSuccess, onError) {
             joined = true;
             showChat();
             addNotice(extractText(packet.message) || "Welcome to PyChat!");
-            onSuccess?.();
+            if (onSuccess) onSuccess();
             break;
         }
 
         case "HISTORY": {
-            messages?.replaceChildren();
-
-            const history = Array.isArray(packet.messages)
-                ? packet.messages
-                : [];
-
-            history.forEach((item) => {
-                if (!item) return;
-                const parsed = parseIncomingItem(item);
+            if (messages) {
+                messages.replaceChildren();
+            }
+            var history = Array.isArray(packet.messages) ? packet.messages : [];
+            for (var i = 0; i < history.length; i++) {
+                var item = history[i];
+                if (!item) continue;
+                var parsed = parseIncomingItem(item);
                 addMessage(parsed.sender, parsed.body, parsed.recipient, parsed.id);
-            });
-
+            }
             if (history.length === 0) {
                 showEmptyState();
             }
@@ -492,40 +466,40 @@ function handlePacket(packet, onSuccess, onError) {
         }
 
         case "MESSAGE": {
-            const parsed = parseIncomingItem(packet);
-            addMessage(parsed.sender, parsed.body, parsed.recipient, parsed.id);
+            var msgParsed = parseIncomingItem(packet);
+            addMessage(msgParsed.sender, msgParsed.body, msgParsed.recipient, msgParsed.id);
             break;
         }
 
         case "ONLINE_USERS":
         case "USERS": {
-            const users = Array.isArray(packet.users) ? packet.users : [];
+            var users = Array.isArray(packet.users) ? packet.users : [];
             updateUsers(users);
-
             if (userCount) {
-                userCount.textContent = String(packet.count ?? users.length);
+                var countValue = pickFirst(packet.count, users.length);
+                userCount.textContent = String(countValue);
             }
             break;
         }
 
         case "MESSAGE_DELETED": {
-            const item = messages?.querySelector(
-                `[data-message-id="${Number(packet.id)}"]`
-            );
-            item?.remove();
+            if (messages) {
+                var target = messages.querySelector('[data-message-id="' + Number(packet.id) + '"]');
+                if (target) target.remove();
+            }
             break;
         }
 
-        case "NOTICE":
+        case "NOTICE": {
             addNotice(extractText(packet.message));
             break;
+        }
 
         case "AUTH_ERROR":
         case "ERROR": {
-            const error = new Error(extractText(packet.message) || "An error occurred.");
-
+            var error = new Error(extractText(packet.message) || "An error occurred.");
             if (!joined) {
-                onError?.(error);
+                if (onError) onError(error);
             } else {
                 addNotice(error.message);
             }
@@ -538,25 +512,20 @@ function handlePacket(packet, onSuccess, onError) {
     }
 }
 
-
-// =====================================
-// MESSAGES
-// =====================================
-
 function showEmptyState() {
     if (!messages || messages.children.length) return;
 
-    const empty = document.createElement("div");
+    var empty = document.createElement("div");
     empty.className = "empty-state";
 
-    const icon = document.createElement("div");
+    var icon = document.createElement("div");
     icon.className = "empty-icon";
     icon.textContent = "P";
 
-    const title = document.createElement("h3");
+    var title = document.createElement("h3");
     title.textContent = "Welcome to PyChat!";
 
-    const description = document.createElement("p");
+    var description = document.createElement("p");
     description.textContent = "Send your first message.";
 
     empty.append(icon, title, description);
@@ -566,39 +535,40 @@ function showEmptyState() {
 function addMessage(sender, content, recipient, id) {
     if (!messages) return;
 
-    messages.querySelector(".empty-state")?.remove();
+    var emptyEl = messages.querySelector(".empty-state");
+    if (emptyEl) emptyEl.remove();
 
-    const senderText = extractName(sender, "User");
-    const bodyText = extractText(content);
+    var senderText = extractName(sender, "User");
+    var bodyText = extractText(content);
 
-    const message = document.createElement("div");
+    var message = document.createElement("div");
     message.className = "message" + (senderText === username ? " mine" : "");
 
-    if (id) message.dataset.messageId = String(id);
+    if (id !== undefined && id !== null) {
+        message.dataset.messageId = String(id);
+    }
 
-    const meta = document.createElement("div");
+    var meta = document.createElement("div");
     meta.className = "message-meta";
-    meta.textContent = recipient
-        ? `${senderText} -> ${recipient}`
-        : senderText;
+    meta.textContent = recipient ? (senderText + " -> " + recipient) : senderText;
 
-    const bubble = document.createElement("div");
+    var bubble = document.createElement("div");
     bubble.className = "message-bubble";
     bubble.textContent = bodyText;
 
     message.append(meta, bubble);
     messages.appendChild(message);
-
     messages.scrollTop = messages.scrollHeight;
 }
 
 function addNotice(text) {
-    const cleanText = extractText(text);
+    var cleanText = extractText(text);
     if (!messages || !cleanText) return;
 
-    messages.querySelector(".empty-state")?.remove();
+    var emptyEl = messages.querySelector(".empty-state");
+    if (emptyEl) emptyEl.remove();
 
-    const notice = document.createElement("div");
+    var notice = document.createElement("div");
     notice.className = "notice";
     notice.textContent = cleanText;
 
@@ -607,8 +577,7 @@ function addNotice(text) {
 }
 
 function sendMessage() {
-    const content = messageInput?.value.trim() || "";
-
+    var content = messageInput ? messageInput.value.trim() : "";
     if (!content) return;
 
     if (!joined) {
@@ -624,7 +593,7 @@ function sendMessage() {
     socket.send(JSON.stringify({
         type: "MESSAGE",
         message: content,
-        content,
+        content: content,
         recipient: selectedRecipient
     }));
 
@@ -634,52 +603,38 @@ function sendMessage() {
     }
 }
 
-
-// =====================================
-// ONLINE USERS
-// =====================================
-
 function updateUsers(users) {
     if (!userList) return;
-
     userList.replaceChildren();
 
-    users.forEach((entry) => {
-        const name = extractName(entry, "");
-        if (!name) return;
+    for (var i = 0; i < users.length; i++) {
+        var name = extractName(users[i], "");
+        if (!name) continue;
 
-        const li = document.createElement("li");
+        var li = document.createElement("li");
 
-        const avatar = document.createElement("div");
+        var avatar = document.createElement("div");
         avatar.className = "user-avatar";
         avatar.textContent = name.charAt(0).toUpperCase();
 
-        const label = document.createElement("span");
+        var label = document.createElement("span");
         label.textContent = name;
 
-        const dot = document.createElement("span");
+        var dot = document.createElement("span");
         dot.className = "online-indicator";
 
         li.append(avatar, label, dot);
         userList.appendChild(li);
-    });
+    }
 }
-
-
-// =====================================
-// LOGOUT / LEAVE
-// =====================================
 
 function closeConnection() {
     intentionalClose = true;
     joined = false;
-
     if (socket) {
         try {
             socket.close();
-        } catch {
-            // Ignore
-        }
+        } catch (err) {}
         socket = null;
     }
 }
@@ -690,18 +645,16 @@ function leaveChat() {
 }
 
 function logout() {
-    const token = localStorage.getItem(SESSION_KEY);
-
-    if (socket?.readyState === WebSocket.OPEN && token) {
+    var token = localStorage.getItem(SESSION_KEY);
+    if (socket && socket.readyState === WebSocket.OPEN && token) {
         socket.send(JSON.stringify({
             type: "LOGOUT",
-            token
+            token: token
         }));
     }
 
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(USER_KEY);
-
     closeConnection();
 
     if (loginPassword) loginPassword.value = "";
@@ -711,110 +664,106 @@ function logout() {
         myAvatarImage.src = "";
         myAvatarImage.classList.add("hidden");
     }
-
-    myAvatar?.classList.remove("hidden");
-    profileMenu?.classList.add("hidden");
+    if (myAvatar) myAvatar.classList.remove("hidden");
+    if (profileMenu) profileMenu.classList.add("hidden");
 
     showLogin();
     showLoginForm();
 }
 
+if (avatarUpload) {
+    avatarUpload.addEventListener("change", function () {
+        var file = avatarUpload.files && avatarUpload.files[0];
+        if (!file) return;
 
-// =====================================
-// AVATAR
-// =====================================
-
-avatarUpload?.addEventListener("change", () => {
-    const file = avatarUpload.files?.[0];
-
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-        alert("Please select an image.");
-        return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-        alert("Image must be smaller than 5 MB.");
-        return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = () => {
-        if (myAvatarImage) {
-            myAvatarImage.src = reader.result;
-            myAvatarImage.classList.remove("hidden");
+        if (!file.type.startsWith("image/")) {
+            alert("Please select an image.");
+            return;
         }
-        myAvatar?.classList.add("hidden");
-    };
+        if (file.size > 5 * 1024 * 1024) {
+            alert("Image must be smaller than 5 MB.");
+            return;
+        }
 
-    reader.readAsDataURL(file);
-});
+        var reader = new FileReader();
+        reader.onload = function () {
+            if (myAvatarImage) {
+                myAvatarImage.src = reader.result;
+                myAvatarImage.classList.remove("hidden");
+            }
+            if (myAvatar) myAvatar.classList.add("hidden");
+        };
+        reader.readAsDataURL(file);
+    });
+}
 
-profileMenuButton?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    profileMenu?.classList.toggle("hidden");
-});
+if (profileMenuButton) {
+    profileMenuButton.addEventListener("click", function (event) {
+        event.stopPropagation();
+        if (profileMenu) profileMenu.classList.toggle("hidden");
+    });
+}
 
-changeAvatarButton?.addEventListener("click", () => {
-    profileMenu?.classList.add("hidden");
-    avatarUpload?.click();
-});
+if (changeAvatarButton) {
+    changeAvatarButton.addEventListener("click", function () {
+        if (profileMenu) profileMenu.classList.add("hidden");
+        if (avatarUpload) avatarUpload.click();
+    });
+}
 
-document.addEventListener("click", (event) => {
+document.addEventListener("click", function (event) {
     if (
         profileMenu &&
         !profileMenu.classList.contains("hidden") &&
         !profileMenu.contains(event.target) &&
-        !profileMenuButton?.contains(event.target)
+        !(profileMenuButton && profileMenuButton.contains(event.target))
     ) {
         profileMenu.classList.add("hidden");
     }
 });
 
-
-// =====================================
-// EVENT LISTENERS
-// =====================================
-
-loginForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    login();
-});
-
-registerForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    register();
-});
-
-showRegister?.addEventListener("click", showRegisterForm);
-showLoginButton?.addEventListener("click", showLoginForm);
-
-toggleLoginPassword?.addEventListener("click", () => {
-    togglePassword(loginPassword, toggleLoginPassword);
-});
-
-toggleRegisterPassword?.addEventListener("click", () => {
-    togglePassword(registerPassword, toggleRegisterPassword);
-});
-
-sendButton?.addEventListener("click", sendMessage);
-
-messageInput?.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
+if (loginForm) {
+    loginForm.addEventListener("submit", function (event) {
         event.preventDefault();
-        sendMessage();
-    }
-});
+        login();
+    });
+}
 
-leaveButton?.addEventListener("click", leaveChat);
-logoutButton?.addEventListener("click", logout);
+if (registerForm) {
+    registerForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        register();
+    });
+}
 
+if (showRegister) showRegister.addEventListener("click", showRegisterForm);
+if (showLoginButton) showLoginButton.addEventListener("click", showLoginForm);
 
-// =====================================
-// INITIALIZE
-// =====================================
+if (toggleLoginPassword) {
+    toggleLoginPassword.addEventListener("click", function () {
+        togglePassword(loginPassword, toggleLoginPassword);
+    });
+}
+
+if (toggleRegisterPassword) {
+    toggleRegisterPassword.addEventListener("click", function () {
+        togglePassword(registerPassword, toggleRegisterPassword);
+    });
+}
+
+if (sendButton) sendButton.addEventListener("click", sendMessage);
+
+if (messageInput) {
+    messageInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            sendMessage();
+        }
+    });
+}
+
+if (leaveButton) leaveButton.addEventListener("click", leaveChat);
+if (logoutButton) logoutButton.addEventListener("click", logout);
 
 setStatus(false, "Offline");
 showLoginForm();
