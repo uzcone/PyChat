@@ -62,4 +62,3 @@ async def create_tables(pool: asyncpg.Pool) -> None:
         await conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at)"
         )
-        
