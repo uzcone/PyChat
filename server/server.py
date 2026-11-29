@@ -1,9 +1,9 @@
 import os
+import re
 import json
 import asyncio
 import hashlib
 import secrets
-import re
 
 import asyncpg
 from websockets.asyncio.server import serve
@@ -16,12 +16,9 @@ from websockets.exceptions import ConnectionClosed
 
 HOST = "0.0.0.0"
 PORT = int(os.environ.get("PORT", 8765))
-
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 db_pool = None
-
-# Connected users: {websocket: {"id": ..., "username": ...}}
 clients = {}
 
 
@@ -63,7 +60,7 @@ async def init_database():
     global db_pool
 
     if not DATABASE_URL:
-        raise RuntimeError("DATABASE_URL is missing!")
+        raise RuntimeError("DATABASE_URL environment variable is missing.")
 
     db_pool = await asyncpg.create_pool(
         dsn=DATABASE_URL,
@@ -168,7 +165,7 @@ async def authenticate(packet: dict):
             except asyncpg.UniqueViolationError:
                 raise ValueError("This username is already taken.")
 
-        elif action == "LOGIN":
+        if action == "LOGIN":
             user = await connection.fetchrow("""
                 SELECT id, username, password_hash
                 FROM users
@@ -189,8 +186,7 @@ async def authenticate(packet: dict):
 
             return user
 
-        else:
-            raise ValueError("Unknown authentication request.")
+        raise ValueError("Unknown authentication request.")
 
 
 # =====================================
