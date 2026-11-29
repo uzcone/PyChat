@@ -22,8 +22,30 @@ async def create_pool() -> asyncpg.Pool:
     )
 
 
+async def _has_column(conn: asyncpg.Connection, table_name: str, column_name: str) -> bool:
+    val = await conn.fetchval(
+        """
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = $1
+          AND column_name = $2
+        """,
+        table_name,
+        column_name,
+    )
+    return bool(val)
+
+
 async def create_tables(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
+        users_ok = await _has_column(conn, "users", "password_salt")
+        sessions_ok = await _has_column(conn, "sessions", "username")
+        messages_ok = await _has_column(conn, "messages", "sender_username")
+
+        if not (users_ok and sessions_ok and messages_ok):
+            await conn.execute("DROP TABLE IF EXISTS sessions, messages, users CASCADE")
+
         await conn.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
