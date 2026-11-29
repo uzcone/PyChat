@@ -403,21 +403,25 @@ async def _run_ws(ws: WebSocket) -> None:
                 await send_json(ws, {"type": "ERROR", "message": "Noto'g'ri JSON format."})
                 continue
 
-            msg_type = (data.get("type") or "").upper()
-            if msg_type == "REGISTER":
-                await handle_register(ws, data)
-            elif msg_type == "LOGIN":
-                await handle_login(ws, data)
-            elif msg_type == "RESUME_SESSION":
-                await handle_resume_session(ws, data)
-            elif msg_type == "LOGOUT":
-                await handle_logout(ws, data)
-            elif msg_type == "MESSAGE":
-                await handle_message(ws, data)
-            elif msg_type == "DELETE_MESSAGE":
-                await handle_delete_message(ws, data)
-            elif msg_type == "PING":
-                await send_json(ws, {"type": "PONG"})
+            try:
+                msg_type = (data.get("type") or "").upper()
+                if msg_type == "REGISTER":
+                    await handle_register(ws, data)
+                elif msg_type == "LOGIN":
+                    await handle_login(ws, data)
+                elif msg_type == "RESUME_SESSION":
+                    await handle_resume_session(ws, data)
+                elif msg_type == "LOGOUT":
+                    await handle_logout(ws, data)
+                elif msg_type == "MESSAGE":
+                    await handle_message(ws, data)
+                elif msg_type == "DELETE_MESSAGE":
+                    await handle_delete_message(ws, data)
+                elif msg_type == "PING":
+                    await send_json(ws, {"type": "PONG"})
+            except Exception as action_exc:
+                print("ACTION ERROR:", repr(action_exc))
+                await send_json(ws, {"type": "AUTH_ERROR", "message": f"Server xatosi: {type(action_exc).__name__}"})
     except WebSocketDisconnect:
         pass
     except Exception as exc:
